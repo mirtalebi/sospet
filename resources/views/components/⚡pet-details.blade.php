@@ -32,7 +32,9 @@ new class extends Component {
 };
 ?>
 
-<main class="flex-1 overflow-y-auto no-scrollbar pb-24 md:pb-8 bg-zinc-50" x-data="{ listingType: '{{ $pet->type }}', active: 0 }">
+<main class="flex-1 overflow-y-auto no-scrollbar pb-24 md:pb-8 bg-zinc-50"
+    x-data="{ listingType: '{{ $pet->type }}', active: 0, fullscreenPhoto: null }"
+    @keydown.escape.window="fullscreenPhoto = null">
 
     <div class="mx-auto max-w-5xl px-5 pt-4 md:px-6 md:pt-6">
         @include('partials.breadcrumbs', ['items' => $breadcrumbs])
@@ -50,18 +52,45 @@ new class extends Component {
 
                     @if ($totalImages > 0)
                         @foreach ($pet->images as $index => $image)
-                            <img src="{{ asset('storage/' . $image->image_path) }}"
-                                class="w-full h-full object-cover shrink-0 snap-center"
-                                alt="{{ $pet->imageAlt() }} — تصویر {{ $index + 1 }}"
-                                loading="{{ $loop->first ? 'eager' : 'lazy' }}"
-                                fetchpriority="{{ $loop->first ? 'high' : 'auto' }}" decoding="async"
-                                width="800" height="800">
+                            <button type="button"
+                                @click="fullscreenPhoto = $el.querySelector('img').src"
+                                class="h-full w-full shrink-0 snap-center cursor-zoom-in"
+                                aria-label="نمایش تمام‌صفحه تصویر {{ $index + 1 }}">
+                                <img src="{{ asset('storage/' . $image->image_path) }}"
+                                    class="h-full w-full object-cover"
+                                    alt="{{ $pet->imageAlt() }} — تصویر {{ $index + 1 }}"
+                                    loading="{{ $loop->first ? 'eager' : 'lazy' }}"
+                                    fetchpriority="{{ $loop->first ? 'high' : 'auto' }}" decoding="async"
+                                    width="800" height="800">
+                            </button>
                         @endforeach
                     @else
-                        <img src="https://placedog.net/640/672?id=21"
-                            class="w-full h-full object-cover shrink-0 snap-center" alt="{{ $pet->imageAlt() }}"
-                            decoding="async" width="800" height="800">
+                        <button type="button"
+                            @click="fullscreenPhoto = $el.querySelector('img').src"
+                            class="h-full w-full shrink-0 snap-center cursor-zoom-in"
+                            aria-label="نمایش تمام‌صفحه تصویر">
+                            <img src="https://placedog.net/640/672?id=21"
+                                class="h-full w-full object-cover" alt="{{ $pet->imageAlt() }}"
+                                decoding="async" width="800" height="800">
+                        </button>
                     @endif
+                </div>
+
+                <div x-cloak x-show="fullscreenPhoto" x-transition.opacity
+                    @click.self="fullscreenPhoto = null"
+                    class="fixed inset-0 z-[100] flex items-center justify-center bg-black/90 p-4 backdrop-blur-sm"
+                    role="dialog" aria-modal="true" aria-label="نمایش تمام‌صفحه تصویر">
+                    <button type="button" @click="fullscreenPhoto = null"
+                        class="absolute end-4 top-4 z-10 grid h-11 w-11 place-items-center rounded-full border border-white/20 bg-black/50 text-white shadow-lg transition hover:bg-black/70"
+                        aria-label="بستن نمایش تمام‌صفحه">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2.5" stroke-linecap="round"
+                            stroke-linejoin="round" aria-hidden="true">
+                            <path d="M18 6 6 18M6 6l12 12" />
+                        </svg>
+                    </button>
+                    <img :src="fullscreenPhoto" alt="تصویر تمام‌صفحه حیوان"
+                        class="max-h-[90vh] max-w-full object-contain shadow-2xl" @click.stop>
                 </div>
 
                 <div
