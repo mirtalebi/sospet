@@ -62,6 +62,16 @@ body {
     font-family: var(--font-sans); 
     background-color: var(--color-sand-100); 
 }
+
+/* iOS Safari zooms focused text controls when their computed font size is below 16px. */
+@supports (-webkit-touch-callout: none) {
+    input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+    textarea,
+    select {
+        font-size: 16px;
+    }
+}
+
 .no-scrollbar::-webkit-scrollbar { 
     display: none; 
 }
