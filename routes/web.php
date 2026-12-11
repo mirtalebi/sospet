@@ -31,7 +31,8 @@ Route::get('/pet/{id}', function (int $id) {
 Route::livewire('/pet/{pet}', 'pet-details')->name('pet-details');
 Route::livewire('/match', 'match-pets')->name('match-pets');
 Route::livewire('/profile', 'user-profile')->middleware('auth');
-Route::livewire('/report', 'report-pet')->middleware('auth');
+Route::livewire('/report', 'report-pet')->middleware('auth')->name('report');
+Route::livewire('/report/{pet}/edit', 'report-pet')->middleware('auth')->name('report.edit');
 
 Route::get('/robots.txt', function () {
     $lines = [

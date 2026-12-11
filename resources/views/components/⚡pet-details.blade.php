@@ -130,9 +130,17 @@ new class extends Component {
                     <div>
                         <h1 class="text-2xl md:text-3xl text-zinc-900 font-bold tracking-tight">{{ $pet->title }}</h1>
                         <p class="text-sm text-zinc-500 mt-1.5">
-                            {{ $pet->pet_type }} {{ $pet->breed ? '(' . $pet->breed . ')' : '' }} ·
-                            {{ $pet->age ?? 'سن نامشخص' }} · {{ $pet->gender }}
-                            {{ $pet->gender === 'ماده' ? '♀' : '♂' }}
+                            {{ $pet->pet_type }}
+                            @if (filled($pet->breed))
+                                · {{ $pet->breed }}
+                            @endif
+                            @if (filled($pet->age))
+                                · {{ $pet->age }}
+                            @endif
+                            @if (filled($pet->gender))
+                                · {{ $pet->gender }}
+                                @if ($pet->gender === 'ماده')♀@elseif ($pet->gender === 'نر')♂@endif
+                            @endif
                         </p>
                     </div>
                     <div class="text-end shrink-0">
@@ -145,7 +153,7 @@ new class extends Component {
                                 <path d="M12 21s7-6.1 7-11.5A7 7 0 0 0 5 9.5C5 14.9 12 21 12 21Z" />
                                 <circle cx="12" cy="9.5" r="2.3" />
                             </svg>
-                            {{ $pet->area }}
+                            {{ filled($pet->area) ? $pet->area : 'موقعیت دقیق نامشخص' }}
                         </p>
                     </div>
                 </div>
@@ -209,15 +217,17 @@ new class extends Component {
                         <p class="text-[10px] text-zinc-400">نژاد</p>
                         <p
                             class="font-bold text-sm text-zinc-800 mt-0.5 text-ellipsis overflow-hidden whitespace-nowrap">
-                            {{ $pet->breed ?? 'بومی / مخلوط' }}</p>
+                            {{ filled($pet->breed) ? $pet->breed : 'نامشخص' }}</p>
                     </div>
                     <div class="bg-white border border-zinc-200 rounded-xl p-3 shadow-sm">
                         <p class="text-[10px] text-zinc-400">حدود سن</p>
-                        <p class="font-bold text-sm text-zinc-800 mt-0.5">{{ $pet->age ?? 'نامشخص' }}</p>
+                        <p class="font-bold text-sm text-zinc-800 mt-0.5">{{ filled($pet->age) ? $pet->age : 'نامشخص' }}
+                        </p>
                     </div>
                     <div class="bg-white border border-zinc-200 rounded-xl p-3 shadow-sm">
                         <p class="text-[10px] text-zinc-400">جنسیت</p>
-                        <p class="font-bold text-sm text-zinc-800 mt-0.5">{{ $pet->gender }}</p>
+                        <p class="font-bold text-sm text-zinc-800 mt-0.5">
+                            {{ filled($pet->gender) ? $pet->gender : 'نامشخص' }}</p>
                     </div>
                 </div>
             </section>
@@ -227,7 +237,7 @@ new class extends Component {
                 <h2 class="font-bold text-base text-zinc-900 mb-2">توضیحات آگهی</h2>
                 <p
                     class="text-sm text-zinc-600 leading-7 text-justify bg-white border border-zinc-200 rounded-2xl p-4 shadow-sm">
-                    {{ $pet->description ?? 'توضیحات تکمیلی برای این گزارش ثبت نشده است.' }}
+                    {{ filled($pet->description) ? $pet->description : 'توضیحات تکمیلی برای این گزارش ثبت نشده است.' }}
                 </p>
             </section>
 
@@ -236,24 +246,28 @@ new class extends Component {
                 <h2 class="font-bold text-base text-zinc-900 mb-3"
                     x-text="listingType === 'lost' ? 'آخرین مکان دیده‌شدن' : 'موقعیت تقریبی'"></h2>
                 <div class="rounded-2xl overflow-hidden border border-zinc-200 shadow-sm bg-white">
-                    <div class="relative h-32 bg-zinc-100">
-                        <svg class="absolute inset-0 w-full h-full" viewBox="0 0 320 110" preserveAspectRatio="none">
-                            <rect width="320" height="110" fill="#f4f4f5" />
-                            <path d="M0 70 Q80 40 160 65 T320 50" stroke="#e4e4e7" stroke-width="6" fill="none" />
-                            <path d="M0 30 Q100 55 180 25 T320 35" stroke="#e4e4e7" stroke-width="6"
-                                fill="none" />
-                            <path d="M40 0 L40 110 M250 0 L250 110" stroke="#e4e4e7" stroke-width="4" />
-                        </svg>
-                        <span
-                            class="absolute top-1/2 start-1/2 -translate-x-1/2 -translate-y-1/2 grid place-items-center w-9 h-9 rounded-full shadow-md text-white"
-                            :class="listingType === 'lost' ? 'bg-rose-500' : 'bg-amber-500'">
-                            <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
-                                <path d="M12 21s7-6.1 7-11.5A7 7 0 0 0 5 9.5C5 14.9 12 21 12 21Z" />
-                            </svg>
-                        </span>
-                    </div>
+                    @if (is_numeric($pet->latitude) && is_numeric($pet->longitude))
+                        <div class="h-64 w-full" wire:ignore data-pet-location-map
+                            data-latitude="{{ $pet->latitude }}" data-longitude="{{ $pet->longitude }}"></div>
+                    @else
+                        <div class="grid h-40 place-items-center bg-zinc-100 px-6 text-center">
+                            <div>
+                                <span class="mx-auto grid h-10 w-10 place-items-center rounded-full bg-zinc-200 text-zinc-500">
+                                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+                                        stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                        stroke-linejoin="round" aria-hidden="true">
+                                        <path d="M12 21s7-6.1 7-11.5A7 7 0 0 0 5 9.5C5 14.9 12 21 12 21Z" />
+                                        <circle cx="12" cy="9.5" r="2.3" />
+                                    </svg>
+                                </span>
+                                <p class="mt-2 text-xs font-medium text-zinc-500">موقعیت روی نقشه ثبت نشده است</p>
+                            </div>
+                        </div>
+                    @endif
                     <div class="p-3.5 border-t border-zinc-100">
-                        <p class="font-semibold text-sm text-zinc-800">{{ $pet->city }}، {{ $pet->area }}</p>
+                        <p class="font-semibold text-sm text-zinc-800">
+                            {{ $pet->city }}@if (filled($pet->area))، {{ $pet->area }}@endif
+                        </p>
                         <p class="text-xs text-zinc-400 mt-1">اطلاعات موقعیت دقیق پس از ارتباط با آگهی‌دهنده هماهنگ
                             می‌شود.</p>
                     </div>

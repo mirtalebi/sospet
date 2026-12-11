@@ -84,21 +84,47 @@ new class extends Component {
                             {{ $pet->title }}
                         </h3>
                         <p class="text-[11px] text-ink-soft mt-1">
-                            {{ $pet->pet_type }} · {{ $pet->area }}
+                            {{ $pet->pet_type }}@if (filled($pet->area)) · {{ $pet->area }}@endif
                         </p>
                     </div>
 
-                    <div class="flex items-center gap-2 mt-2">
+                    <div class="flex items-center gap-1.5 mt-2">
+                        <a href="{{ route('report.edit', $pet) }}" wire:navigate
+                            class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-saffron-200 bg-saffron-50 px-2.5 text-[10px] font-bold text-saffron-700 transition hover:border-saffron-300 hover:bg-saffron-100">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M12 20h9" />
+                                <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                            </svg>
+                            ویرایش
+                        </a>
                         <button wire:click="toggleResolve({{ $pet->id }})"
-                            class="text-[11px] font-bold px-2.5 py-1.5 rounded-lg border transition {{ $pet->is_resolved ? 'bg-emerald-50 text-emerald-600 border-emerald-200' : 'bg-sand-100 text-ink-soft border-transparent hover:border-ink/10' }}">
-                            {{ $pet->is_resolved ? '✓ پیدا/حل شده' : 'علامت به عنوان حل‌شده' }}
+                            class="inline-flex h-8 min-w-0 items-center justify-center gap-1 rounded-lg border px-2 text-[10px] font-bold transition {{ $pet->is_resolved ? 'border-emerald-200 bg-emerald-50 text-emerald-600' : 'border-ink/10 bg-sand-100 text-ink-soft hover:border-ink/20' }}">
+                            @if ($pet->is_resolved)
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none"
+                                    stroke="currentColor" stroke-width="2.5" stroke-linecap="round"
+                                    stroke-linejoin="round" aria-hidden="true">
+                                    <path d="m5 12 4 4L19 6" />
+                                </svg>
+                                حل‌شده
+                            @else
+                                علامت حل‌شده
+                            @endif
                         </button>
 
                         <button
                             onclick="confirm('آیا از حذف این گزارش مطمئن هستید؟') || event.stopImmediatePropagation()"
                             wire:click="deletePet({{ $pet->id }})"
-                            class="text-[11px] font-semibold text-coral-dark bg-coral-light/50 px-2.5 py-1.5 rounded-lg border border-transparent hover:border-coral/20 transition">
-                            حذف آگهی
+                            class="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-coral/10 bg-coral-light/50 text-coral-dark transition hover:border-coral/30 hover:bg-coral-light"
+                            aria-label="حذف آگهی" title="حذف آگهی">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+                                stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                stroke-linejoin="round" aria-hidden="true">
+                                <path d="M3 6h18" />
+                                <path d="M8 6V4h8v2" />
+                                <path d="m19 6-1 14H6L5 6" />
+                                <path d="M10 11v5M14 11v5" />
+                            </svg>
                         </button>
                     </div>
                 </div>

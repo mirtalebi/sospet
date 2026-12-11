@@ -43,9 +43,7 @@ new class extends Component {
         $seo = app(SeoManager::class);
         $seo->set($seo->forHome($this->search ?: null));
 
-        $petsQuery = Pet::with('images')
-            ->active()
-            ->whereIn('type', ['adoption', 'found']);
+        $petsQuery = Pet::with('images')->active();
 
         if ($this->activeTab !== 'all') {
             $mappedType = $this->activeTab === 'adopt' ? 'adoption' : 'found';
@@ -125,8 +123,7 @@ new class extends Component {
                 <div class="flex flex-col items-center text-center">
                     <span
                         class="inline-flex items-center gap-1 rounded-full border border-primary/20 bg-white/70 px-2.5 py-1 text-[10px] font-bold text-primary shadow-sm backdrop-blur">
-                        <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"
-                            aria-hidden="true">
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                             <g>
                                 <ellipse cx="12" cy="5" rx="1.9" ry="2.4" />
                                 <ellipse cx="6.9" cy="8" rx="1.7" ry="2.2"
@@ -150,8 +147,8 @@ new class extends Component {
                             <span
                                 class="pointer-events-none absolute inset-x-1 bottom-2 h-12 rounded-full bg-cta/25 blur-2xl"
                                 aria-hidden="true"></span>
-                            <img src="/assets/img/hero-dog-mascot.png" alt="تصویر سگ خندان ساس‌پت"
-                                width="144" height="144" fetchpriority="high"
+                            <img src="/assets/img/hero-dog-mascot.png" alt="تصویر سگ خندان ساس‌پت" width="144"
+                                height="144" fetchpriority="high"
                                 class="hero-mascot relative w-16 sm:w-24 lg:w-32 xl:w-36"
                                 style="--mascot-tilt: 6deg; --mascot-delay: -1.5s">
                             <svg class="hero-spark absolute -top-1 start-1 h-4 w-4 text-cta sm:h-5 sm:w-5"
@@ -166,7 +163,8 @@ new class extends Component {
                             برای تپیدن
                             <span class="whitespace-nowrap">
                                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"
-                                    class="mx-1 inline-block h-[0.85em] w-[0.85em] align-[-0.05em]" aria-hidden="true">
+                                    class="mx-1 inline-block h-[0.85em] w-[0.85em] align-[-0.05em]"
+                                    aria-hidden="true">
                                     <path fill="#ef4444"
                                         d="M32 58 C30 56 9 41 9 22 C9 14 15 8 23 8 C27 8 30 10 32 14 C34 10 37 8 41 8 C49 8 55 14 55 22 C55 41 34 56 32 58Z" />
                                     <g fill="#FFF7ED" transform="translate(18 17) rotate(-18 14 14)">
@@ -196,18 +194,22 @@ new class extends Component {
                             <span
                                 class="pointer-events-none absolute inset-x-1 bottom-2 h-12 rounded-full bg-primary/25 blur-2xl"
                                 aria-hidden="true"></span>
-                            <img src="/assets/img/hero-cat-mascot.png" alt="تصویر گربه خندان ساس‌پت"
-                                width="144" height="144" fetchpriority="high"
+                            <img src="/assets/img/hero-cat-mascot.png" alt="تصویر گربه خندان ساس‌پت" width="144"
+                                height="144" fetchpriority="high"
                                 class="hero-mascot relative w-16 sm:w-24 lg:w-32 xl:w-36"
                                 style="--mascot-tilt: -6deg; --mascot-delay: -4s">
                             <svg class="hero-spark absolute -top-1 end-1 h-3.5 w-3.5 text-primary sm:h-4 sm:w-4"
                                 viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                                 <g>
                                     <ellipse cx="12" cy="5" rx="1.9" ry="2.4" />
-                                    <ellipse cx="6.9" cy="8" rx="1.7" ry="2.2" transform="rotate(-22 6.9 8)" />
-                                    <ellipse cx="17.1" cy="8" rx="1.7" ry="2.2" transform="rotate(22 17.1 8)" />
-                                    <ellipse cx="4.5" cy="13.2" rx="1.5" ry="1.9" transform="rotate(-38 4.5 13.2)" />
-                                    <ellipse cx="19.5" cy="13.2" rx="1.5" ry="1.9" transform="rotate(38 19.5 13.2)" />
+                                    <ellipse cx="6.9" cy="8" rx="1.7" ry="2.2"
+                                        transform="rotate(-22 6.9 8)" />
+                                    <ellipse cx="17.1" cy="8" rx="1.7" ry="2.2"
+                                        transform="rotate(22 17.1 8)" />
+                                    <ellipse cx="4.5" cy="13.2" rx="1.5" ry="1.9"
+                                        transform="rotate(-38 4.5 13.2)" />
+                                    <ellipse cx="19.5" cy="13.2" rx="1.5" ry="1.9"
+                                        transform="rotate(38 19.5 13.2)" />
                                     <path
                                         d="M12 11.3c-2.5 0-4.6 1.6-5.5 3.8-.8 2 .4 4.2 2.6 4.6.9.2 1.9 0 2.9-.6.7-.4 1.4-.4 2.1 0 1 .6 2 .8 2.9.6 2.2-.4 3.4-2.6 2.6-4.6-.9-2.2-3-3.9-5.6-3.9Z" />
                                 </g>
@@ -215,12 +217,12 @@ new class extends Component {
                         </div>
                     </div>
 
-                    <p
+                    {{-- <p
                         class="mx-auto mt-3 max-w-md text-[11.5px] leading-6 text-text-body sm:text-xs lg:max-w-lg lg:text-[13px]">
                         اینجا حیوون‌های گم‌شده دوباره پیدا می‌شن و بی‌خونه‌ها یه خانواده‌ی مهربون. تو هم می‌تونی
                         بخشی
                         از این داستان باشی.
-                    </p>
+                    </p> --}}
 
                     <!-- Search Bar -->
                     <div class="relative mx-auto mt-4 w-full max-w-xl">

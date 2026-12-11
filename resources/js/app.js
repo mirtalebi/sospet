@@ -8,6 +8,7 @@ const REPORT_AREA_RADIUS_METERS = 350;
 
 let reportMaps = new Map();
 let matchMaps = new Map();
+let petDetailMaps = new Map();
 
 const reportMarkerIcon = L.divIcon({
     className: 'report-map-marker',
@@ -237,6 +238,50 @@ const bootMatchMaps = () => {
     document.querySelectorAll('[data-match-map]').forEach(initializeMatchMap);
 };
 
+const initializePetDetailMap = (container) => {
+    if (!(container instanceof HTMLElement) || container._leaflet_id || petDetailMaps.has(container)) {
+        return;
+    }
+
+    const latitude = Number(container.dataset.latitude);
+    const longitude = Number(container.dataset.longitude);
+
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+        return;
+    }
+
+    const map = new L.Map(container, {
+        key: NESHAN_MAP_API_KEY,
+        maptype: 'dreamy',
+        zoomControl: true,
+        scrollWheelZoom: false,
+        dragging: true,
+        center: [latitude, longitude],
+        zoom: 15,
+    });
+
+    const marker = L.marker([latitude, longitude], {
+        icon: reportMarkerIcon,
+    }).addTo(map);
+
+    L.circle([latitude, longitude], {
+        radius: REPORT_AREA_RADIUS_METERS,
+        color: '#2A9DB0',
+        weight: 2,
+        opacity: 0.75,
+        fillColor: '#2A9DB0',
+        fillOpacity: 0.18,
+    }).addTo(map);
+
+    const resizeObserver = new ResizeObserver(() => map.invalidateSize());
+    resizeObserver.observe(container);
+    petDetailMaps.set(container, { map, marker, resizeObserver });
+};
+
+const bootPetDetailMaps = () => {
+    document.querySelectorAll('[data-pet-location-map]').forEach(initializePetDetailMap);
+};
+
 // FIX 1: Disconnect and re-observe the NEW document.body on navigation shifts
 const watchForMaps = () => {
     if (window.__mapObserver) {
@@ -246,6 +291,7 @@ const watchForMaps = () => {
     window.__mapObserver = new MutationObserver(() => {
         bootReportMaps();
         bootMatchMaps();
+        bootPetDetailMaps();
     });
 
     window.__mapObserver.observe(document.body, { childList: true, subtree: true });
@@ -277,6 +323,18 @@ const teardownAllMaps = () => {
     });
     matchMaps.clear();
 
+    petDetailMaps.forEach((state, container) => {
+        if (state.resizeObserver) state.resizeObserver.disconnect();
+        if (state.map) {
+            try { state.map.off(); state.map.remove(); } catch (e) {}
+        }
+        if (container) {
+            delete container._leaflet_id;
+            container.innerHTML = '';
+        }
+    });
+    petDetailMaps.clear();
+
     document.querySelectorAll('[data-match-section]').forEach(el => {
         delete el.dataset.matchReady;
         delete el.dataset.autoRequested;
@@ -289,12 +347,14 @@ document.addEventListener('livewire:navigated', () => {
     watchForMaps(); // Re-bind observer to the modern swapped body element
     bootReportMaps();
     bootMatchMaps();
+    bootPetDetailMaps();
     bootMatchSections();
 });
 
 document.addEventListener('DOMContentLoaded', () => {
     bootReportMaps();
     bootMatchMaps();
+    bootPetDetailMaps();
     bootMatchSections();
     watchForMaps();
 });

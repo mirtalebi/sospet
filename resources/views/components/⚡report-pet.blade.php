@@ -4,6 +4,8 @@ use App\Models\Pet;
 use App\Models\PetImage;
 use Livewire\Component;
 use Livewire\WithFileUploads;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 new class extends Component {
     use WithFileUploads;
@@ -15,23 +17,60 @@ new class extends Component {
     public $pet_type = 'سگ';
     public $title = '';
     public $breed = '';
-    public $gender = 'نر';
+    public $gender = '';
     public $age = '';
-    public $city = 'تهران';
+    public $city = '';
     public $latitude = null;
     public $longitude = null;
     public $area = '';
     public $description = '';
     public $phone = '';
     public $photos = [];
+    public ?int $petId = null;
+    public bool $editing = false;
+    public array $existingPhotos = [];
+    public array $removedPhotoIds = [];
 
-    public function mount()
+    public function mount(?Pet $pet = null): void
     {
+        if ($pet !== null) {
+            abort_unless($pet->user_id === auth()->id(), 404);
+
+            $this->petId = $pet->id;
+            $this->editing = true;
+            $this->type = $pet->type;
+            $this->type_selected = true;
+            $this->pet_type = $pet->pet_type;
+            $this->title = $pet->title;
+            $this->breed = $this->nullableText($pet->breed);
+            $this->gender = in_array($pet->gender, ['نر', 'ماده', 'نامشخص'], true) ? $pet->gender : 'نامشخص';
+            $this->age = $this->nullableText($pet->age);
+            $this->city = $this->nullableText($pet->city) ?: 'تهران';
+            $this->latitude = $pet->latitude;
+            $this->longitude = $pet->longitude;
+            $this->area = $this->nullableText($pet->area);
+            $this->description = $this->nullableText($pet->description);
+            $this->phone = $this->nullableText($pet->phone);
+            $this->existingPhotos = $pet
+                ->images()
+                ->get(['id', 'image_path'])
+                ->map(
+                    fn(PetImage $image): array => [
+                        'id' => $image->id,
+                        'path' => $image->image_path,
+                    ],
+                )
+                ->all();
+            $this->currentStep = 1;
+        }
+
         if (request()->query('type')) {
             $this->type = request()->query('type', 'lost');
             $this->type_selected = true;
         }
-        $this->phone = auth()->user()->mobile ?? '';
+        if (!$this->editing) {
+            $this->phone = auth()->user()->mobile ?? '';
+        }
     }
 
     public function nextStep()
@@ -71,47 +110,125 @@ new class extends Component {
         $this->currentStep--;
     }
 
+    public function removePhoto(int $index): void
+    {
+        if (!isset($this->photos[$index])) {
+            return;
+        }
+
+        unset($this->photos[$index]);
+        $this->photos = array_values($this->photos);
+    }
+
+    public function removeExistingPhoto(int $imageId): void
+    {
+        $pet = $this->findOwnedPet();
+
+        if (!$pet->images()->whereKey($imageId)->exists()) {
+            return;
+        }
+
+        $this->removedPhotoIds[] = $imageId;
+        $this->removedPhotoIds = array_values(array_unique($this->removedPhotoIds));
+        $this->existingPhotos = array_values(array_filter($this->existingPhotos, fn(array $photo): bool => $photo['id'] !== $imageId));
+    }
+
+    private function nullableText(mixed $value): string
+    {
+        if (!is_string($value) && !is_numeric($value)) {
+            return '';
+        }
+
+        $value = trim((string) $value);
+
+        return in_array(strtolower($value), ['', 'null'], true) ? '' : $value;
+    }
+
+    private function findOwnedPet(): Pet
+    {
+        abort_unless($this->editing && $this->petId !== null, 404);
+
+        return Pet::query()->whereKey($this->petId)->where('user_id', auth()->id())->firstOrFail();
+    }
+
     public function submitReport()
     {
         $this->validate(
             [
                 'description' => 'nullable|string|max:1000',
-                'photos' => 'required|array|min:1|max:4',
-                'photos.*' => 'image|max:3072',
+                'photos' => 'nullable|array|max:4',
+                'photos.*' => ['bail', 'image', 'mimes:jpg,jpeg,png,webp', 'dimensions:max_width=1600,max_height=1600', 'max:3072'],
             ],
             [
-                'photos.required' => 'آپلود حداقل یک تصویر از حیوان الزامی است.',
                 'photos.max' => 'حداکثر می‌توانید ۴ تصویر آپلود کنید.',
                 'photos.*.image' => 'فایل‌های انتخابی باید از نوع تصویر باشند.',
+                'photos.*.mimes' => 'فرمت تصویر باید JPG، PNG یا WebP باشد.',
+                'photos.*.dimensions' => 'ابعاد تصویر نباید از ۱۶۰۰ پیکسل در هر جهت بیشتر باشد.',
+                'photos.*.max' => 'هر تصویر حداکثر می‌تواند ۳ مگابایت باشد.',
             ],
         );
 
-        $pet = Pet::create([
-            'user_id' => auth()->id(),
+        $remainingExistingCount = count($this->existingPhotos);
+        $photoCount = $remainingExistingCount + count($this->photos);
+
+        if ($photoCount < 1) {
+            $this->addError('photos', 'حداقل یک تصویر از حیوان الزامی است.');
+            return;
+        }
+
+        if (count($this->photos) > 4 - $remainingExistingCount) {
+            $this->addError('photos', 'مجموع تصاویر قدیمی و جدید نباید بیشتر از ۴ باشد.');
+            return;
+        }
+
+        $attributes = [
             'type' => $this->type,
             'pet_type' => $this->pet_type,
             'title' => $this->title,
-            'breed' => $this->breed,
-            'gender' => $this->gender,
-            'age' => $this->age,
-            'city' => $this->city,
-            'area' => $this->area,
+            'breed' => $this->type === 'adoption' ? ($this->nullableText($this->breed) ?: null) : null,
+            'gender' => $this->type === 'adoption' ? (in_array($this->gender, ['نر', 'ماده', 'نامشخص'], true) ? $this->gender : 'نامشخص') : null,
+            'age' => $this->type === 'adoption' ? ($this->nullableText($this->age) ?: null) : null,
+            'city' => $this->nullableText($this->city) ?: 'تهران',
+            'area' => $this->nullableText($this->area) ?: null,
             'latitude' => $this->latitude,
             'longitude' => $this->longitude,
-            'description' => $this->description,
-            'phone' => $this->phone,
-        ]);
+            'description' => $this->nullableText($this->description) ?: null,
+            'phone' => $this->nullableText($this->phone),
+        ];
+
+        if ($this->editing) {
+            $pet = $this->findOwnedPet();
+            $pet->update($attributes);
+            $baseSlug = Str::slug($this->title) ?: 'pet';
+            $pet->slug = $baseSlug . '-' . $pet->id;
+            $pet->saveQuietly();
+        } else {
+            $pet = Pet::create([
+                'user_id' => auth()->id(),
+                ...$attributes,
+            ]);
+        }
+
+        if ($this->editing && $this->removedPhotoIds !== []) {
+            $removedImages = $pet->images()->whereKey($this->removedPhotoIds)->get();
+
+            foreach ($removedImages as $image) {
+                Storage::disk('public')->delete($image->image_path);
+                $image->delete();
+            }
+        }
 
         foreach ($this->photos as $index => $photo) {
             $extension = $photo->extension() ?: 'jpg';
-            $path = $photo->storeAs('pets', "{$pet->slug}-".($index + 1).'.'.$extension, 'public');
+            $photoIndex = $remainingExistingCount + $index + 1;
+            $path = $photo->storeAs('pets', "{$pet->slug}-" . $photoIndex . '.' . $extension, 'public');
             PetImage::create([
                 'pet_id' => $pet->id,
                 'image_path' => $path,
             ]);
         }
 
-        session()->flash('success', 'گزارش شما با موفقیت ثبت و منتشر شد! 🐾');
+        session()->flash('success', $this->editing ? 'گزارش شما با موفقیت ویرایش شد! 🐾' : 'گزارش شما با موفقیت ثبت و منتشر شد! 🐾');
         return $this->redirect('/', navigate: true);
     }
 };
@@ -122,15 +239,26 @@ new class extends Component {
     <!-- Sticky Centered Top Progress Bar Header -->
     <div class="border-b border-border-custom bg-bg-main sticky top-0 z-30 shadow-sm">
         <div class="max-w-2xl mx-auto px-5 py-3 flex items-center justify-between">
-            <a href="/" wire:navigate
-                class="w-9 h-9 rounded-full bg-bg-secondary border border-border-custom flex items-center justify-center text-text-title active:scale-95 transition shrink-0">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                    stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M9 18l6-6-6-6" />
-                </svg>
-            </a>
+            @if ($currentStep > 1)
+                <a href="#" wire:click="prevStep"
+                    class="w-9 h-9 rounded-full bg-bg-secondary border border-border-custom flex items-center justify-center text-text-title active:scale-95 transition shrink-0">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M9 18l6-6-6-6" />
+                    </svg>
+                </a>
+            @else
+                <a href="/" wire:navigate
+                    class="w-9 h-9 rounded-full bg-bg-secondary border border-border-custom flex items-center justify-center text-text-title active:scale-95 transition shrink-0">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M9 18l6-6-6-6" />
+                    </svg>
+                </a>
+            @endif
             @if ($type_selected)
-                <h1 class="font-bold text-text-title text-sm md:text-base grow px-3">ثبت گزارش
+                <h1 class="font-bold text-text-title text-sm md:text-base grow px-3">
+                    {{ $editing ? 'ویرایش گزارش' : 'ثبت گزارش' }}
                     {{ $type === 'lost' ? 'گم‌شدن' : ($type === 'found' ? 'پیدا شدن' : 'واگذاری') }} حیوان</h1>
             @else
                 <h1 class="font-bold text-text-title text-sm md:text-base grow px-3">ثبت گزارش جدید</h1>
@@ -185,8 +313,7 @@ new class extends Component {
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
                             <label class="block text-xs font-bold text-text-title mb-1.5">عنوان کوتاه برای آگهی</label>
-                            <input type="text" wire:model="title"
-                                placeholder="مثال: گربه مهربان سفید در محدوده نیاوران"
+                            <input type="text" wire:model="title" placeholder="مثال: گربه سفید، سگ هاسکی، ..."
                                 class="w-full bg-bg-main border border-border-custom rounded-xl px-4 py-3 text-xs text-text-title outline-none focus:border-primary transition">
                             @error('title')
                                 <span
@@ -268,11 +395,12 @@ new class extends Component {
 
                         <!-- Layout Map Box -->
                         <div class="rounded-2xl border border-border-custom bg-bg-main overflow-hidden shadow-sm">
-                            <div class="h-64 md:h-80 w-full" wire:ignore data-report-map data-initial-latitude="35.6892"
-                                data-initial-longitude="51.3890"></div>
+                            <div class="h-64 md:h-80 w-full" wire:ignore data-report-map
+                                data-initial-latitude="{{ $latitude ?? 35.6892 }}"
+                                data-initial-longitude="{{ $longitude ?? 51.389 }}"></div>
                         </div>
 
-                        <div class="grid grid-cols-2 gap-3 text-[11px] text-text-body">
+                        <div class="~grid grid-cols-2 gap-3 text-[11px] text-text-body hidden">
                             <div class="rounded-xl border border-border-custom bg-bg-secondary px-3 py-2.5">
                                 <span class="block text-text-muted mb-1 text-[10px]">شهر انتخاب‌شده</span>
                                 <span class="font-bold text-text-title" data-report-city>{{ $city }}</span>
@@ -313,24 +441,62 @@ new class extends Component {
 
             <!-- WIZARD STEP 3 -->
             @if ($currentStep === 3)
-                <form wire:submit.prevent="submitReport" enctype="multipart/form-data" class="space-y-5">
+                <form x-data="{ expandedPhoto: null }" @keydown.escape.window="expandedPhoto = null"
+                    wire:submit.prevent="submitReport" enctype="multipart/form-data" class="space-y-5">
                     <div>
                         <label class="block text-xs font-bold text-text-title mb-2">تصاویر حیوان (حداقل ۱ و حداکثر ۴
                             عکس)</label>
-                        <div class="grid grid-cols-4 gap-2.5">
+                        <div class="grid grid-cols-4 gap-2.5" data-report-photo-grid>
 
-                            @foreach ($photos as $p)
-                                <div
-                                    class="relative h-16 sm:h-20 bg-bg-main rounded-xl overflow-hidden border border-border-custom shadow-sm">
-                                    <img src="{{ $p->temporaryUrl() }}" class="w-full h-full object-cover">
+                            @foreach ($existingPhotos as $photo)
+                                <div wire:key="existing-photo-{{ $photo['id'] }}"
+                                    class="relative h-16 sm:h-20 bg-bg-main rounded-xl overflow-hidden border border-border-custom shadow-sm"
+                                    data-report-existing-photo>
+                                    <button type="button" @click="expandedPhoto = $el.querySelector('img').src"
+                                        class="block h-full w-full cursor-zoom-in" aria-label="نمایش بزرگ تصویر">
+                                        <img src="{{ asset('storage/' . $photo['path']) }}"
+                                            class="h-full w-full object-cover" alt="تصویر حیوان">
+                                    </button>
+                                    <button type="button" wire:click="removeExistingPhoto({{ $photo['id'] }})"
+                                        wire:loading.attr="disabled"
+                                        class="absolute top-1 left-1 w-6 h-6 rounded-full bg-danger-custom text-white flex items-center justify-center shadow-md active:scale-90 transition"
+                                        aria-label="حذف این تصویر" title="حذف تصویر">
+                                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none"
+                                            stroke="currentColor" stroke-width="3" stroke-linecap="round"
+                                            stroke-linejoin="round" aria-hidden="true">
+                                            <path d="M18 6 6 18M6 6l12 12" />
+                                        </svg>
+                                    </button>
                                 </div>
                             @endforeach
 
-                            @if (count($photos) < 4)
+                            @foreach ($photos as $index => $p)
+                                <div wire:key="photo-{{ $index }}"
+                                    class="relative h-16 sm:h-20 bg-bg-main rounded-xl overflow-hidden border border-border-custom shadow-sm"
+                                    data-report-photo-preview>
+                                    <button type="button" @click="expandedPhoto = $el.querySelector('img').src"
+                                        class="block h-full w-full cursor-zoom-in" aria-label="نمایش بزرگ تصویر">
+                                        <img src="{{ $p->temporaryUrl() }}" class="h-full w-full object-cover"
+                                            alt="تصویر جدید حیوان">
+                                    </button>
+                                    <button type="button" wire:click="removePhoto({{ $index }})"
+                                        wire:loading.attr="disabled"
+                                        class="absolute top-1 left-1 w-6 h-6 rounded-full bg-danger-custom text-white flex items-center justify-center shadow-md active:scale-90 transition"
+                                        aria-label="حذف این تصویر" title="حذف تصویر">
+                                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none"
+                                            stroke="currentColor" stroke-width="3" stroke-linecap="round"
+                                            stroke-linejoin="round" aria-hidden="true">
+                                            <path d="M18 6 6 18M6 6l12 12" />
+                                        </svg>
+                                    </button>
+                                </div>
+                            @endforeach
+
+                            @if (count($existingPhotos) + count($photos) < 4)
                                 <label
                                     class="h-16 sm:h-20 bg-bg-main border-2 border-dashed border-border-custom rounded-xl flex flex-col items-center justify-center cursor-pointer text-text-body hover:text-primary hover:border-primary/60 transition shadow-sm">
                                     <input type="file" wire:model="photos" multiple class="hidden"
-                                        accept="image/*">
+                                        data-report-photo-input accept="image/*">
                                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
                                         stroke="currentColor" stroke-width="2.5">
                                         <line x1="12" y1="5" x2="12" y2="19" />
@@ -340,6 +506,8 @@ new class extends Component {
                                 </label>
                             @endif
                         </div>
+                        <p data-report-photo-status class="hidden text-[11px] text-primary font-medium mt-2 text-right"
+                            aria-live="polite"></p>
                         @error('photos')
                             <span
                                 class="text-[11px] text-danger-custom font-medium mt-1 block text-right">{{ $message }}</span>
@@ -360,13 +528,34 @@ new class extends Component {
                     <div class="grid grid-cols-3 gap-2.5 pt-2">
                         <button type="button" wire:click="prevStep"
                             class="bg-bg-main border border-border-custom text-text-title font-bold py-3.5 rounded-xl hover:bg-bg-secondary transition">قبلی</button>
-                        <button type="submit" wire:loading.attr="disabled"
-                            class="col-span-2 bg-primary text-white font-bold py-3.5 rounded-xl shadow-lg shadow-primary/20 active:scale-[0.99] hover:opacity-95 transition flex items-center justify-center gap-1.5">
-                            <span wire:loading.remove>ثبت و انتشار گزارش آگهی</span>
-                            <span wire:loading class="flex items-center gap-1"><span
-                                    class="w-3 h-3 rounded-full border-2 border-white border-t-transparent animate-spin"></span>در
-                                حال ثبت...</span>
+                        <button type="submit" wire:target="submitReport" wire:loading.attr="disabled"
+                            wire:loading.class="cursor-wait opacity-80"
+                            class="col-span-2 h-[48px] bg-primary text-white text-sm font-bold rounded-xl shadow-lg shadow-primary/20 active:scale-[0.99] hover:opacity-95 transition flex items-center justify-center">
+                            <span wire:loading.remove
+                                wire:target="submitReport">{{ $editing ? 'ذخیره تغییرات گزارش' : 'ثبت و انتشار گزارش آگهی' }}</span>
+                            <span wire:loading wire:target="submitReport" class="inline-flex items-center gap-2"
+                                aria-live="polite">
+                                <span class="w-4 h-4 rounded-full border-2 border-white/40 border-t-white animate-spin"
+                                    aria-hidden="true"></span>
+                                <span>در حال ثبت گزارش...</span>
+                            </span>
                         </button>
+                    </div>
+
+                    <div x-cloak x-show="expandedPhoto" x-transition.opacity @click.self="expandedPhoto = null"
+                        class="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+                        role="dialog" aria-modal="true" aria-label="نمایش بزرگ تصویر">
+                        <button type="button" @click="expandedPhoto = null"
+                            class="absolute top-4 right-4 z-10 grid h-11 w-11 place-items-center rounded-full border border-white/20 bg-black/50 text-white shadow-lg transition hover:bg-black/70"
+                            aria-label="بستن نمایش تصویر">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
+                                stroke="currentColor" stroke-width="2.5" stroke-linecap="round"
+                                stroke-linejoin="round" aria-hidden="true">
+                                <path d="M18 6 6 18M6 6l12 12" />
+                            </svg>
+                        </button>
+                        <img :src="expandedPhoto" alt="تصویر بزرگ حیوان"
+                            class="max-h-[85vh] max-w-full rounded-2xl object-contain shadow-2xl" @click.stop>
                     </div>
                 </form>
             @endif
@@ -374,3 +563,158 @@ new class extends Component {
         </div>
     </div>
 </main>
+
+@script
+    <script>
+        (() => {
+            if (window.__reportPetPhotoCompressionInstalled) {
+                return;
+            }
+            window.__reportPetPhotoCompressionInstalled = true;
+
+            const MAX_WIDTH = 1600;
+            const MAX_HEIGHT = 1600;
+            const QUALITY = 0.82;
+
+            const setStatus = (message) => {
+                document.querySelectorAll('[data-report-photo-status]').forEach((status) => {
+                    status.textContent = message;
+                    status.classList.toggle('hidden', !message);
+                });
+            };
+
+            const canvasToFile = (canvas, fileName, quality = QUALITY) =>
+                new Promise((resolve, reject) => {
+                    canvas.toBlob((blob) => {
+                        if (!blob) {
+                            reject(new Error('تصویر قابل پردازش نیست.'));
+                            return;
+                        }
+                        resolve(new File([blob], fileName, {
+                            type: 'image/jpeg',
+                            lastModified: Date.now(),
+                        }));
+                    }, 'image/jpeg', quality);
+                });
+
+            const loadImage = (file) => new Promise((resolve, reject) => {
+                const url = URL.createObjectURL(file);
+                const image = new Image();
+
+                image.onload = () => {
+                    URL.revokeObjectURL(url);
+                    resolve(image);
+                };
+                image.onerror = () => {
+                    URL.revokeObjectURL(url);
+                    reject(new Error('این فرمت تصویر توسط مرورگر پشتیبانی نمی‌شود.'));
+                };
+                image.src = url;
+            });
+
+            const compressImage = async (file) => {
+                if (!file.type.startsWith('image/')) {
+                    throw new Error('فایل انتخابی باید تصویر باشد.');
+                }
+
+                let image;
+                try {
+                    image = await loadImage(file);
+                } catch (error) {
+                    throw error;
+                }
+
+                const sourceWidth = image.naturalWidth || image.width;
+                const sourceHeight = image.naturalHeight || image.height;
+                if (!sourceWidth || !sourceHeight) {
+                    throw new Error('اطلاعات تصویر قابل خواندن نیست.');
+                }
+
+                const scale = Math.min(1, MAX_WIDTH / sourceWidth, MAX_HEIGHT / sourceHeight);
+                const width = Math.max(1, Math.round(sourceWidth * scale));
+                const height = Math.max(1, Math.round(sourceHeight * scale));
+                const canvas = document.createElement('canvas');
+                canvas.width = width;
+                canvas.height = height;
+
+                const context = canvas.getContext('2d', {
+                    alpha: false
+                });
+                if (!context) {
+                    throw new Error('پردازش تصویر در مرورگر ممکن نیست.');
+                }
+                context.fillStyle = '#ffffff';
+                context.fillRect(0, 0, width, height);
+                context.drawImage(image, 0, 0, width, height);
+
+                const baseName = (file.name || 'pet-photo').replace(/\.[^/.]+$/, '') || 'pet-photo';
+                let compressed = await canvasToFile(canvas, `${baseName}.jpg`);
+
+                if (compressed.size > 1800 * 1024) {
+                    compressed = await canvasToFile(canvas, `${baseName}.jpg`, 0.68);
+                }
+
+                return compressed;
+            };
+
+            document.addEventListener('change', async (event) => {
+                const input = event.target.closest('[data-report-photo-input]');
+                if (!input) {
+                    return;
+                }
+
+                if (input.dataset.compressedChange === 'true') {
+                    input.dataset.compressedChange = 'false';
+                    return;
+                }
+
+                event.preventDefault();
+                event.stopImmediatePropagation();
+
+                const submitButton = input.closest('form')?.querySelector('button[type="submit"]');
+                submitButton?.setAttribute('disabled', '');
+
+                const selectedFiles = Array.from(input.files || []);
+                if (!selectedFiles.length) {
+                    submitButton?.removeAttribute('disabled');
+                    return;
+                }
+
+                setStatus('در حال فشرده‌سازی تصاویر...');
+
+                try {
+                    const compressedFiles = [];
+                    const photoGrid = input.closest('[data-report-photo-grid]');
+                    const existingPhotoCount = photoGrid ?
+                        photoGrid.querySelectorAll(
+                            '[data-report-existing-photo], [data-report-photo-preview]').length :
+                        0;
+                    const remainingSlots = Math.max(0, 4 - existingPhotoCount);
+
+                    if (remainingSlots === 0) {
+                        throw new Error('حداکثر ۴ تصویر می‌توانید آپلود کنید.');
+                    }
+
+                    for (const file of selectedFiles.slice(0, remainingSlots)) {
+                        compressedFiles.push(await compressImage(file));
+                    }
+
+                    const transfer = new DataTransfer();
+                    compressedFiles.forEach((file) => transfer.items.add(file));
+                    input.files = transfer.files;
+                    input.dataset.compressedChange = 'true';
+                    input.dispatchEvent(new Event('change', {
+                        bubbles: true
+                    }));
+
+                    setStatus(`${compressedFiles.length} تصویر فشرده و آماده ارسال شد.`);
+                    submitButton?.removeAttribute('disabled');
+                } catch (error) {
+                    setStatus(error.message || 'فشرده‌سازی تصاویر انجام نشد.');
+                    input.value = '';
+                    submitButton?.removeAttribute('disabled');
+                }
+            }, true);
+        })();
+    </script>
+@endscript
