@@ -158,6 +158,38 @@ class Pet extends Model
         return $query->where('city', $city);
     }
 
+    public function scopeSearch(Builder $query, string $term): Builder
+    {
+        $term = trim($term);
+
+        if ($term === '') {
+            return $query;
+        }
+
+        $mappedType = match ($term) {
+            'گمشده', 'گم شده' => 'lost',
+            'پیدا شده', 'پیداشده' => 'found',
+            'واگذاری', 'فرزندخواهی', 'آماده واگذاری' => 'adoption',
+            default => null,
+        };
+
+        return $query->where(function (Builder $subQuery) use ($term, $mappedType): void {
+            if ($mappedType !== null) {
+                $subQuery->orWhere('type', $mappedType);
+            }
+
+            $like = "%{$term}%";
+
+            $subQuery
+                ->orWhere('title', 'like', $like)
+                ->orWhere('pet_type', 'like', $like)
+                ->orWhere('breed', 'like', $like)
+                ->orWhere('city', 'like', $like)
+                ->orWhere('area', 'like', $like)
+                ->orWhere('description', 'like', $like);
+        });
+    }
+
     public function scopeWithinRadiusKm(Builder $query, float $latitude, float $longitude, float $radiusKm): Builder
     {
         $distanceSql = '(6371 * acos(cos(radians(?)) * cos(radians(latitude)) * cos(radians(longitude) - radians(?)) + sin(radians(?)) * sin(radians(latitude))))';

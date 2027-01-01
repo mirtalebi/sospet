@@ -1,8 +1,10 @@
 <?php
 
 use App\Models\Pet;
+use App\Support\Geo\CityResolver;
 use App\Support\Seo\SeoManager;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithPagination;
 
@@ -18,7 +20,13 @@ new class extends Component {
     #[Locked]
     public ?string $species = null;
 
-    public function mount(SeoManager $seo): void
+    #[Url(except: '')]
+    public string $search = '';
+
+    #[Url(except: '')]
+    public string $province = '';
+
+    public function mount(SeoManager $seo, CityResolver $cityResolver): void
     {
         $type = request()->route()?->defaults['listingType'] ?? null;
 
@@ -38,6 +46,9 @@ new class extends Component {
             }
 
             $this->city = $city;
+            $this->province = $city;
+        } elseif ($this->province !== '' && ! in_array($this->province, $cityResolver->provinces(), true)) {
+            $this->province = '';
         }
 
         $speciesSlug = request()->route('species');
@@ -51,24 +62,71 @@ new class extends Component {
         }
     }
 
+    public function updatedSearch(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatedProvince(CityResolver $cityResolver): void
+    {
+        $selected = trim($this->province);
+        $allowed = $cityResolver->provinces();
+
+        if ($selected !== '' && ! in_array($selected, $allowed, true)) {
+            $selected = '';
+        }
+
+        if ($this->city !== null) {
+            $definition = SeoManager::TYPES[$this->listingType];
+            $params = array_filter([
+                'province' => $selected,
+                'search' => trim($this->search),
+            ], fn (string $value): bool => $value !== '');
+
+            $this->redirect(route($definition['hub'], $params), navigate: true);
+
+            return;
+        }
+
+        $this->province = $selected;
+        $this->resetPage();
+    }
+
+    public function clearFilters(): void
+    {
+        $this->search = '';
+        $this->province = '';
+        $this->resetPage();
+
+        if ($this->city !== null) {
+            $definition = SeoManager::TYPES[$this->listingType];
+            $this->redirect(route($definition['hub']), navigate: true);
+        }
+    }
+
     public function with(): array
     {
         $seo = app(SeoManager::class);
         $definition = SeoManager::TYPES[$this->listingType];
+        $provinces = app(CityResolver::class)->provinces();
+        $trimmedSearch = trim($this->search);
+        $activeProvince = $this->city ?? ($this->province !== '' ? $this->province : null);
+        $hasDynamicFilter = $trimmedSearch !== '' || ($this->city === null && $this->province !== '');
 
         $query = Pet::query()
             ->with('images')
             ->active()
             ->ofType($this->listingType)
-            ->when($this->city, fn ($builder) => $builder->inCity($this->city))
-            ->when($this->species, fn ($builder) => $builder->where('pet_type', SeoManager::SPECIES[$this->species]));
+            ->when($activeProvince, fn ($builder) => $builder->inCity($activeProvince))
+            ->when($this->species, fn ($builder) => $builder->where('pet_type', SeoManager::SPECIES[$this->species]))
+            ->when($trimmedSearch !== '', fn ($builder) => $builder->search($trimmedSearch));
 
         $pets = $query->latest()->paginate(12);
 
         $subject = $this->species
             ? trim(SeoManager::SPECIES_PLURAL[$this->species].' '.$definition['adjective'])
             : $definition['plural'];
-        $heading = trim($subject.' '.($this->city ? "در {$this->city}" : 'در ایران'));
+        $heading = trim($subject.' '.($activeProvince ? "در {$activeProvince}" : 'در ایران'));
 
         $seo->set($seo->forListing(
             $this->listingType,
@@ -77,6 +135,7 @@ new class extends Component {
             $pets->items(),
             $pets->total(),
             $pets->currentPage(),
+            noindex: $hasDynamicFilter,
         ));
 
         $breadcrumbs = [
@@ -140,6 +199,8 @@ new class extends Component {
             'breadcrumbs' => $breadcrumbs,
             'cityLinks' => $cityLinks,
             'speciesLinks' => $speciesLinks,
+            'provinces' => $provinces,
+            'activeProvince' => $activeProvince,
         ];
     }
 };
@@ -214,6 +275,47 @@ new class extends Component {
     <section class="px-5 md:px-10">
         <div class="mx-auto w-full max-w-6xl space-y-3">
 
+            <!-- Search & Province Filter Bar -->
+            <div class="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+                <div class="relative flex flex-1 items-center rounded-xl border border-border-custom bg-bg-main px-3 shadow-sm transition focus-within:border-primary/50 focus-within:ring-4 focus-within:ring-primary/10">
+                    <svg class="shrink-0 text-text-muted" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <circle cx="11" cy="11" r="7" />
+                        <path d="M20 20l-3.5-3.5" stroke-linecap="round" />
+                    </svg>
+                    <input type="text" wire:model.live.debounce.250ms="search"
+                        placeholder="جست‌وجو در عنوان، نژاد، محله یا توضیحات..."
+                        aria-label="جست‌وجوی آگهی"
+                        class="min-w-0 flex-1 bg-transparent px-2.5 py-2.5 text-xs text-text-title placeholder:text-text-muted outline-none md:text-sm">
+                    @if ($search !== '')
+                        <button type="button" wire:click="$set('search', '')" aria-label="پاک کردن جست‌وجو"
+                            class="grid h-6 w-6 shrink-0 place-items-center rounded-full text-text-muted transition hover:bg-bg-secondary hover:text-text-title">
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
+                                <path d="M6 6l12 12M18 6L6 18" />
+                            </svg>
+                        </button>
+                    @endif
+                </div>
+
+                <div class="flex items-center gap-2 sm:w-56">
+                    <select wire:model.live="province" aria-label="فیلتر استان"
+                        class="w-full rounded-xl border border-border-custom bg-bg-main px-3 py-2.5 text-xs font-bold text-text-title shadow-sm outline-none transition focus:border-primary md:text-sm">
+                        <option value="">همه استان‌ها</option>
+                        @foreach ($provinces as $provinceOption)
+                            <option wire:key="listing-province-{{ $loop->index }}" value="{{ $provinceOption }}">{{ $provinceOption }}</option>
+                        @endforeach
+                    </select>
+
+                    @if ($search !== '' || $province !== '' || $this->city !== null)
+                        <button type="button" wire:click="clearFilters"
+                            class="shrink-0 rounded-xl border border-border-custom bg-bg-main px-3 py-2.5 text-xs font-bold text-text-body shadow-sm transition hover:border-primary/30 hover:text-primary">
+                            پاک کردن
+                        </button>
+                    @endif
+                </div>
+            </div>
+
             @if (count($speciesLinks) > 0)
                 <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
                     <span class="shrink-0 text-[11px] font-bold text-text-muted">نوع حیوان:</span>
@@ -256,9 +358,11 @@ new class extends Component {
     <!-- Results -->
     <section class="mt-5 px-5 md:mt-8 md:px-10">
         <div class="mx-auto w-full max-w-6xl">
-            <div class="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-5 lg:grid-cols-4">
+            <div wire:loading.class="opacity-60" class="grid grid-cols-2 gap-3 transition-opacity md:grid-cols-3 md:gap-5 lg:grid-cols-4">
                 @forelse ($pets as $pet)
-                    @include('partials.pet-card', ['pet' => $pet])
+                    <div wire:key="listing-pet-{{ $pet->id }}">
+                        @include('partials.pet-card', ['pet' => $pet])
+                    </div>
                 @empty
                     <div
                         class="col-span-2 rounded-3xl border border-dashed border-border-custom bg-bg-main px-5 py-12 text-center md:col-span-3 lg:col-span-4">

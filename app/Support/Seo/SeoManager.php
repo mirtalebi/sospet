@@ -196,7 +196,7 @@ class SeoManager
     /**
      * @param  array<int, Pet>  $pets
      */
-    public function forListing(string $type, ?string $city, ?string $species, array $pets, int $total, int $page = 1): SeoData
+    public function forListing(string $type, ?string $city, ?string $species, array $pets, int $total, int $page = 1, bool $noindex = false): SeoData
     {
         $definition = self::TYPES[$type] ?? self::TYPES['lost'];
 
@@ -254,7 +254,7 @@ class SeoManager
             title: $title,
             description: $description,
             canonical: $canonical,
-            robots: $total > 0 ? $this->defaultRobots() : 'noindex,follow',
+            robots: (! $noindex && $total > 0) ? $this->defaultRobots() : 'noindex,follow',
             jsonLd: $jsonLd,
         );
     }

@@ -1,39 +1,90 @@
 <?php
 
 use App\Models\Pet;
+use App\Support\Geo\CityResolver;
 use App\Support\Seo\SeoManager;
-use Livewire\Component;
+use Illuminate\Support\Facades\Cookie;
 use Livewire\Attributes\Url;
+use Livewire\Component;
 use Livewire\WithPagination;
-use Illuminate\Support\Facades\DB;
 
 new class extends Component {
     use WithPagination;
 
-    #[Url]
-    public $activeTab = 'all';
+    #[Url(except: 'all')]
+    public string $activeTab = 'all';
 
-    #[Url]
-    public $search = '';
+    #[Url(except: '')]
+    public string $search = '';
 
-    public $city = 'تهران';
+    #[Url(except: '')]
+    public string $province = '';
 
     // Tracks total items to show; increments on mobile scroll
-    public $perPage = 8;
+    public int $perPage = 8;
 
-    public function setTab($tab)
+    public function mount(CityResolver $cityResolver): void
     {
+        $provinces = $cityResolver->provinces();
+
+        if ($this->province !== '' && ! in_array($this->province, $provinces, true)) {
+            $this->province = '';
+        }
+
+        if ($this->province === '') {
+            $cookieProvince = trim((string) request()->cookie('sospet_city', ''));
+
+            if ($cookieProvince !== '' && in_array($cookieProvince, $provinces, true)) {
+                $this->province = $cookieProvince;
+            }
+        }
+    }
+
+    public function setTab(string $tab): void
+    {
+        if (! in_array($tab, ['all', 'lost', 'adopt', 'found'], true)) {
+            return;
+        }
+
         $this->activeTab = $tab;
         $this->resetPage();
     }
 
-    public function updatedSearch()
+    public function updatedSearch(): void
     {
         $this->resetPage();
     }
 
+    public function updatedProvince(CityResolver $cityResolver): void
+    {
+        $this->setProvince($this->province, $cityResolver);
+    }
+
+    public function setProvince(string $province, CityResolver $cityResolver): void
+    {
+        $province = trim($province);
+        $allowed = $cityResolver->provinces();
+
+        $this->province = ($province !== '' && in_array($province, $allowed, true)) ? $province : '';
+        $this->resetPage();
+
+        if ($this->province !== '') {
+            Cookie::queue('sospet_city', $this->province, 60 * 24 * 365);
+        } else {
+            Cookie::queue(Cookie::forget('sospet_city'));
+        }
+    }
+
+    public function clearFilters(): void
+    {
+        $this->search = '';
+        $this->province = '';
+        $this->resetPage();
+        Cookie::queue(Cookie::forget('sospet_city'));
+    }
+
     // Triggered automatically when mobile user scrolls down
-    public function loadMore()
+    public function loadMore(): void
     {
         $this->perPage += 8;
     }
@@ -41,31 +92,32 @@ new class extends Component {
     public function with(): array
     {
         $seo = app(SeoManager::class);
-        $seo->set($seo->forHome($this->search ?: null));
+        $trimmedSearch = trim($this->search);
+        $seo->set($seo->forHome(
+            ($trimmedSearch !== '' || $this->province !== '')
+                ? ($trimmedSearch !== '' ? $trimmedSearch : $this->province)
+                : null,
+        ));
 
         $petsQuery = Pet::with('images')->active();
 
         if ($this->activeTab !== 'all') {
-            $mappedType = $this->activeTab === 'adopt' ? 'adoption' : 'found';
-            $petsQuery->where('type', $mappedType);
+            $mappedType = match ($this->activeTab) {
+                'adopt' => 'adoption',
+                'lost' => 'lost',
+                default => 'found',
+            };
+            $petsQuery->ofType($mappedType);
         }
 
-        if ($this->search) {
-            $petsQuery->where(function ($query) {
-                $query
-                    ->where('title', 'like', '%' . $this->search . '%')
-                    ->orWhere('pet_type', 'like', '%' . $this->search . '%')
-                    ->orWhere('breed', 'like', '%' . $this->search . '%');
-            });
-        }
+        $petsQuery
+            ->when($this->province !== '', fn ($query) => $query->inCity($this->province))
+            ->when($trimmedSearch !== '', fn ($query) => $query->search($trimmedSearch));
 
-        $lostPets = Pet::with('images')->where('type', 'lost')->active()->latest()->take(3)->get();
-        $provinces = DB::table('province_cities')->where('parent', 0)->get();
+        $provinces = app(CityResolver::class)->provinces();
 
         return [
-            // Changed from ->take()->get() to ->paginate() to support both pagination strategies
             'nearPets' => $petsQuery->latest()->paginate($this->perPage),
-            'lostPets' => $lostPets,
             'provinces' => $provinces,
         ];
     }
@@ -225,17 +277,30 @@ new class extends Component {
                     </p> --}}
 
                     <!-- Search Bar -->
-                    <div class="relative mx-auto mt-4 w-full max-w-xl">
+                    <div x-data="{
+                        cityOpen: false,
+                        selectedProvince: $wire.entangle('province'),
+                        applyProvince() {
+                            this.cityOpen = false;
+                            $wire.setProvince(this.selectedProvince || '');
+                        },
+                        openModal() {
+                            this.selectedProvince = $wire.province || '';
+                            this.cityOpen = true;
+                        },
+                    }"
+                        @keydown.escape.window="cityOpen = false"
+                        class="relative mx-auto mt-4 w-full max-w-xl">
                         <div
                             class="flex items-center gap-1 rounded-[1.15rem] border border-border-custom bg-white p-1 shadow-[0_16px_35px_-28px_rgba(34,50,74,0.55)] transition focus-within:border-primary/50 focus-within:ring-4 focus-within:ring-primary/10">
-                            <button id="cityBtn" type="button"
-                                class="flex shrink-0 items-center gap-1.5 rounded-full bg-bg-secondary px-2.5 py-2 text-[11px] font-bold text-text-body transition hover:text-primary">
+                            <button id="cityBtn" type="button" @click="openModal()"
+                                class="flex shrink-0 items-center gap-1.5 rounded-full bg-bg-secondary px-2.5 py-2 text-[11px] font-bold transition hover:text-primary {{ $province !== '' ? 'text-primary ring-1 ring-primary/25' : 'text-text-body' }}">
                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none"
-                                    stroke="currentColor" stroke-width="2">
+                                    stroke="currentColor" stroke-width="2" aria-hidden="true">
                                     <path d="M12 21s7-6.1 7-11.5A7 7 0 0 0 5 9.5C5 14.9 12 21 12 21Z" />
                                     <circle cx="12" cy="9.5" r="2.3" />
                                 </svg>
-                                <span id="cityLabel">{{ $city }}</span>
+                                <span id="cityLabel">{{ $province !== '' ? $province : 'همه استان‌ها' }}</span>
                                 <svg width="11" height="11" viewBox="0 0 24 24" fill="none"
                                     stroke="currentColor" stroke-width="2.5" aria-hidden="true">
                                     <path d="M6 9l6 6 6-6" />
@@ -252,118 +317,85 @@ new class extends Component {
                             </svg>
 
                             <input type="text" wire:model.live.debounce.250ms="search"
-                                placeholder="دنبال چی می‌گردی؟ گربه، سگ..."
+                                placeholder="دنبال چی می‌گردی؟ گربه، سگ، نژاد، محله..."
+                                aria-label="جست‌وجوی حیوان"
                                 class="min-w-0 flex-1 bg-transparent px-1 py-1.5 text-[13px] text-text-title placeholder:text-text-muted outline-none">
+
+                            @if ($search !== '')
+                                <button type="button" wire:click="$set('search', '')" aria-label="پاک کردن جست‌وجو"
+                                    class="grid h-7 w-7 shrink-0 place-items-center rounded-full text-text-muted transition hover:bg-bg-secondary hover:text-text-title">
+                                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none"
+                                        stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
+                                        <path d="M6 6l12 12M18 6L6 18" />
+                                    </svg>
+                                </button>
+                            @endif
                         </div>
 
                         <div class="mt-2 flex flex-wrap items-center justify-center gap-1.5">
                             <span class="text-[10px] font-bold text-text-muted">پیشنهاد دوستانه:</span>
                             @foreach (['گربه', 'سگ', 'پیدا شده'] as $suggestion)
-                                <button type="button" wire:click="$set('search', '{{ $suggestion }}')"
+                                <button type="button" wire:key="suggestion-{{ $loop->index }}"
+                                    wire:click="$set('search', '{{ $suggestion }}')"
                                     class="rounded-full border border-border-custom bg-white/80 px-2.5 py-1 text-[10px] font-bold text-text-body transition hover:border-primary/40 hover:text-primary">{{ $suggestion }}</button>
                             @endforeach
                         </div>
-                    </div>
-                </div>
 
-                <!-- City Modal -->
-                <div id="cityModal"
-                    class="fixed inset-0 z-50 hidden items-center justify-center bg-text-title/40 p-4 backdrop-blur-sm">
-                    <div class="w-full max-w-sm rounded-[2rem] border border-border-custom bg-bg-main p-5 shadow-2xl">
-                        <div class="mb-4 flex items-start justify-between gap-3">
-                            <div class="flex items-center gap-2.5">
-                                <span
-                                    class="grid h-10 w-10 place-items-center rounded-full bg-primary/10 text-primary">
-                                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none"
-                                        stroke="currentColor" stroke-width="2">
-                                        <path d="M12 21s7-6.1 7-11.5A7 7 0 0 0 5 9.5C5 14.9 12 21 12 21Z" />
-                                        <circle cx="12" cy="9.5" r="2.3" />
-                                    </svg>
-                                </span>
-                                <div class="text-right">
-                                    <h3 class="text-sm font-bold text-text-title">شهرت رو انتخاب کن</h3>
-                                    <p class="mt-0.5 text-[10px] text-text-muted">نتایج نزدیک به شهرت رو ببین.</p>
+                        <!-- Province Filter Modal -->
+                        <div x-cloak x-show="cityOpen" x-transition.opacity @click.self="cityOpen = false"
+                            id="cityModal"
+                            class="fixed inset-0 z-50 flex items-center justify-center bg-text-title/40 p-4 backdrop-blur-sm"
+                            role="dialog" aria-modal="true" aria-label="انتخاب استان">
+                            <div class="w-full max-w-sm rounded-[2rem] border border-border-custom bg-bg-main p-5 shadow-2xl">
+                                <div class="mb-4 flex items-start justify-between gap-3">
+                                    <div class="flex items-center gap-2.5">
+                                        <span
+                                            class="grid h-10 w-10 place-items-center rounded-full bg-primary/10 text-primary">
+                                            <svg width="17" height="17" viewBox="0 0 24 24" fill="none"
+                                                stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                                <path d="M12 21s7-6.1 7-11.5A7 7 0 0 0 5 9.5C5 14.9 12 21 12 21Z" />
+                                                <circle cx="12" cy="9.5" r="2.3" />
+                                            </svg>
+                                        </span>
+                                        <div class="text-right">
+                                            <h3 class="text-sm font-bold text-text-title">استانت رو انتخاب کن</h3>
+                                            <p class="mt-0.5 text-[10px] text-text-muted">آگهی‌های همون استان رو ببین.</p>
+                                        </div>
+                                    </div>
+                                    <button id="cityCancel" type="button" @click="cityOpen = false" aria-label="بستن"
+                                        class="grid h-8 w-8 place-items-center rounded-full bg-bg-secondary text-text-muted transition hover:text-text-title">
+                                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none"
+                                            stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+                                            <path d="M6 6l12 12M18 6L6 18" />
+                                        </svg>
+                                    </button>
+                                </div>
+
+                                <label for="cityInput" class="mb-1.5 block text-right text-[11px] font-bold text-text-body">استان</label>
+                                <select id="cityInput" x-model="selectedProvince"
+                                    class="w-full rounded-xl border border-border-custom bg-bg-secondary p-3 text-xs font-semibold text-text-title outline-none focus:border-primary">
+                                    <option value="">همه استان‌ها</option>
+                                    @foreach ($provinces as $provinceOption)
+                                        <option wire:key="province-{{ $loop->index }}" value="{{ $provinceOption }}">{{ $provinceOption }}</option>
+                                    @endforeach
+                                </select>
+
+                                <div class="mt-4 flex gap-2">
+                                    @if ($province !== '')
+                                        <button type="button" @click="selectedProvince = ''; applyProvince()"
+                                            class="rounded-xl border border-border-custom bg-bg-secondary px-4 py-3 text-xs font-bold text-text-body transition hover:text-text-title">
+                                            حذف فیلتر
+                                        </button>
+                                    @endif
+                                    <button id="citySave" type="button" @click="applyProvince()"
+                                        class="flex-1 rounded-xl bg-primary px-4 py-3 text-xs font-bold text-white shadow-lg shadow-primary/20 transition hover:bg-primary-hover active:scale-[0.99]">
+                                        اعمال فیلتر
+                                    </button>
                                 </div>
                             </div>
-                            <button id="cityCancel" type="button" aria-label="بستن"
-                                class="grid h-8 w-8 place-items-center rounded-full bg-bg-secondary text-text-muted transition hover:text-text-title">
-                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none"
-                                    stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
-                                    <path d="M6 6l12 12M18 6L6 18" />
-                                </svg>
-                            </button>
                         </div>
-
-                        <label for="cityInput" class="mb-1.5 block text-[11px] font-bold text-text-body">استان</label>
-                        <select id="cityInput"
-                            class="w-full rounded-xl border border-border-custom bg-bg-secondary p-3 text-xs font-semibold text-text-title outline-none focus:border-primary">
-                            <option value="" disabled selected>استان یا شهر...</option>
-                            @foreach ($provinces as $province)
-                                <option value="{{ $province->id }}">{{ $province->title }}</option>
-                            @endforeach
-                        </select>
-
-                        <button id="citySave" type="button"
-                            class="mt-4 w-full rounded-xl bg-primary px-4 py-3 text-xs font-bold text-white shadow-lg shadow-primary/20 transition hover:bg-primary-hover active:scale-[0.99]">ذخیره
-                            شهر</button>
                     </div>
                 </div>
-
-                <script>
-                    (function() {
-                        var btn = document.getElementById('cityBtn');
-                        var modal = document.getElementById('cityModal');
-                        var input = document.getElementById('cityInput');
-                        var save = document.getElementById('citySave');
-                        var cancel = document.getElementById('cityCancel');
-                        var label = document.getElementById('cityLabel');
-                        if (!btn || !modal || !input || !save || !cancel || !label) return;
-
-                        function setCookie(name, value, days) {
-                            var d = new Date();
-                            d.setTime(d.getTime() + (days * 24 * 60 * 60 * 1000));
-                            document.cookie = name + '=' + encodeURIComponent(value) + ';path=/;expires=' + d.toUTCString();
-                        }
-
-                        function getCookie(name) {
-                            var re = new RegExp('(?:^|; )' + name + '=([^;]*)');
-                            var m = document.cookie.match(re);
-                            return m ? decodeURIComponent(m[1]) : null;
-                        }
-
-                        var provinces = @json($provinces);
-                        var saved = getCookie('sospet_city');
-                        if (saved) label.textContent = provinces.find(p => p.id == saved)?.title || saved;
-
-                        function openModal() {
-                            input.value = saved || '';
-                            modal.classList.remove('hidden');
-                            modal.classList.add('flex');
-                            input.focus();
-                        }
-
-                        function closeModal() {
-                            modal.classList.add('hidden');
-                            modal.classList.remove('flex');
-                        }
-
-                        btn.addEventListener('click', openModal);
-                        cancel.addEventListener('click', closeModal);
-
-                        save.addEventListener('click', function() {
-                            var v = input.value;
-                            if (!v) return;
-                            saved = v;
-                            setCookie('sospet_city', v, 365);
-                            label.textContent = provinces.find(p => p.id == v)?.title || label.textContent;
-                            closeModal();
-                        });
-
-                        modal.addEventListener('click', function(e) {
-                            if (e.target === modal) closeModal();
-                        });
-                    })();
-                </script>
             </div>
         </section>
 
@@ -453,9 +485,19 @@ new class extends Component {
 
         <!-- Near You Section -->
         <section class="pt-8 px-5 md:px-10 md:pt-14 max-w-6xl mx-auto w-full">
-            <div class="flex items-center justify-between mb-3 md:mb-5">
-                <h2 class="font-bold text-base md:text-xl text-text-title">نزدیک تو</h2>
-                <a href="{{ route($activeTab === 'adopt' ? 'adoption.index' : 'found-pets.index') }}" wire:navigate
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3 md:mb-5">
+                <div class="flex items-center gap-2 min-w-0">
+                    <h2 class="font-bold text-base md:text-xl text-text-title">
+                        {{ $province !== '' ? "گزارش‌ها در {$province}" : 'نزدیک تو' }}
+                    </h2>
+                    @if ($search !== '' || $province !== '')
+                        <button type="button" wire:click="clearFilters"
+                            class="inline-flex items-center gap-1 rounded-full border border-border-custom bg-bg-main px-2.5 py-1 text-[10px] font-bold text-text-body transition hover:border-primary/30 hover:text-primary">
+                            پاک کردن فیلترها
+                        </button>
+                    @endif
+                </div>
+                <a href="{{ route($activeTab === 'adopt' ? 'adoption.index' : ($activeTab === 'lost' ? 'lost-pets.index' : 'found-pets.index'), array_filter(['province' => $province, 'search' => trim($search)])) }}" wire:navigate
                     class="text-xs font-semibold text-primary hover:text-primary-hover md:text-sm">مشاهده همه</a>
             </div>
 
@@ -464,6 +506,8 @@ new class extends Component {
                 class="inline-flex bg-bg-secondary border border-border-custom rounded-full p-1 mb-4 text-xs font-medium md:mb-6">
                 <button wire:click="setTab('all')"
                     class="px-3.5 py-1.5 md:px-5 md:py-2 rounded-full transition {{ $activeTab === 'all' ? 'bg-bg-main text-text-title shadow-sm' : 'text-text-body' }}">همه</button>
+                <button wire:click="setTab('lost')"
+                    class="px-3.5 py-1.5 md:px-5 md:py-2 rounded-full transition {{ $activeTab === 'lost' ? 'bg-bg-main text-text-title shadow-sm' : 'text-text-body' }}">گمشده</button>
                 <button wire:click="setTab('adopt')"
                     class="px-3.5 py-1.5 md:px-5 md:py-2 rounded-full transition {{ $activeTab === 'adopt' ? 'bg-bg-main text-text-title shadow-sm' : 'text-text-body' }}">فرزندخواهی</button>
                 <button wire:click="setTab('found')"
@@ -472,13 +516,23 @@ new class extends Component {
             </div>
 
             <!-- Grid Results -->
-            <div class="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4 md:gap-5">
+            <div wire:loading.class="opacity-60" class="grid grid-cols-2 gap-3 transition-opacity md:grid-cols-3 lg:grid-cols-4 md:gap-5">
                 @forelse($nearPets as $pet)
-                    @include('partials.pet-card', ['pet' => $pet])
+                    <div wire:key="home-pet-{{ $pet->id }}">
+                        @include('partials.pet-card', ['pet' => $pet])
+                    </div>
                 @empty
                     <div
                         class="col-span-2 md:col-span-3 lg:col-span-4 text-center py-12 text-xs md:text-sm text-text-muted bg-bg-main rounded-2xl border border-dashed border-border-custom">
                         هیچ موردی پیدا نشد.
+                        @if ($search !== '' || $province !== '')
+                            <div class="mt-3">
+                                <button type="button" wire:click="clearFilters"
+                                    class="rounded-xl border border-border-custom bg-bg-secondary px-4 py-2 text-xs font-bold text-text-title transition hover:border-primary/30 hover:text-primary">
+                                    نمایش همه آگهی‌ها
+                                </button>
+                            </div>
+                        @endif
                     </div>
                 @endforelse
             </div>

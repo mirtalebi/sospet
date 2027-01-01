@@ -50,6 +50,23 @@ class CityResolver
     }
 
     /**
+     * Return all normalized province names available in the geo dataset.
+     *
+     * @return list<string>
+     */
+    public function provinces(): array
+    {
+        $names = array_values(array_unique(array_map(
+            fn (array $region): string => $region['name'],
+            $this->loadRegions(),
+        )));
+
+        sort($names, SORT_STRING);
+
+        return $names;
+    }
+
+    /**
      * @return list<array{name: string, bbox: array{0: float, 1: float, 2: float, 3: float}, polygons: list<list<list<array{0: float, 1: float}>>>}>
      */
     private function loadRegions(): array
