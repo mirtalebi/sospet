@@ -119,6 +119,7 @@ new class extends Component {
         return [
             'nearPets' => $petsQuery->latest()->paginate($this->perPage),
             'provinces' => $provinces,
+            'isSearching' => $trimmedSearch !== '',
         ];
     }
 };
@@ -128,7 +129,7 @@ new class extends Component {
     <main class="flex-1 overflow-y-auto no-scrollbar pb-40">
 
         <!-- Top Hero Section -->
-        <section class="relative overflow-hidden px-5 pb-5 pt-4 md:px-10 md:pb-7 md:pt-5">
+        <section class="relative overflow-hidden px-5 {{ $isSearching ? 'pb-3 pt-3 md:px-10 md:pb-4 md:pt-4' : 'pb-5 pt-4 md:px-10 md:pb-7 md:pt-5' }}">
             <!-- Soft storybook backdrop -->
             <div
                 class="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#EAF6F8] via-[#FBF6EC] to-bg-secondary">
@@ -173,85 +174,11 @@ new class extends Component {
 
             <div class="relative mx-auto w-full max-w-6xl">
                 <div class="flex flex-col items-center text-center">
-                    <span
-                        class="inline-flex items-center gap-1 rounded-full border border-primary/20 bg-white/70 px-2.5 py-1 text-[10px] font-bold text-primary shadow-sm backdrop-blur">
-                        <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                            <g>
-                                <ellipse cx="12" cy="5" rx="1.9" ry="2.4" />
-                                <ellipse cx="6.9" cy="8" rx="1.7" ry="2.2"
-                                    transform="rotate(-22 6.9 8)" />
-                                <ellipse cx="17.1" cy="8" rx="1.7" ry="2.2"
-                                    transform="rotate(22 17.1 8)" />
-                                <ellipse cx="4.5" cy="13.2" rx="1.5" ry="1.9"
-                                    transform="rotate(-38 4.5 13.2)" />
-                                <ellipse cx="19.5" cy="13.2" rx="1.5" ry="1.9"
-                                    transform="rotate(38 19.5 13.2)" />
-                                <path
-                                    d="M12 11.3c-2.5 0-4.6 1.6-5.5 3.8-.8 2 .4 4.2 2.6 4.6.9.2 1.9 0 2.9-.6.7-.4 1.4-.4 2.1 0 1 .6 2 .8 2.9.6 2.2-.4 3.4-2.6 2.6-4.6-.9-2.2-3-3.9-5.6-3.9Z" />
-                            </g>
-                        </svg>
-                        به ساس‌پت خوش اومدی
-                    </span>
-
-                    <div class="relative mt-1 flex w-full items-center justify-center gap-1 sm:gap-4 lg:gap-8">
-                        <!-- Dog mascot (visual right) -->
-                        <div class="relative shrink-0 self-end">
-                            <span
-                                class="pointer-events-none absolute inset-x-1 bottom-2 h-12 rounded-full bg-cta/25 blur-2xl"
-                                aria-hidden="true"></span>
-                            <img src="/assets/img/hero-dog-mascot.png" alt="تصویر سگ خندان ساس‌پت" width="144"
-                                height="144" fetchpriority="high"
-                                class="hero-mascot relative w-16 sm:w-24 lg:w-32 xl:w-36"
-                                style="--mascot-tilt: 6deg; --mascot-delay: -1.5s">
-                            <svg class="hero-spark absolute -top-1 start-1 h-4 w-4 text-cta sm:h-5 sm:w-5"
-                                viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                                <path
-                                    d="M12 20.7c-.6 0-6.9-4.2-6.9-9.4a4.3 4.3 0 0 1 6.9-3.4 4.3 4.3 0 0 1 6.9 3.4c0 5.2-6.3 9.4-6.9 9.4Z" />
-                            </svg>
-                        </div>
-
-                        <h1
-                            class="text-balance font-display text-[1.9rem] leading-[1.5] text-text-title sm:text-[2.3rem] lg:text-[2.75rem] xl:text-[3rem]">
-                            برای تپیدن
-                            <span class="whitespace-nowrap">
-                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"
-                                    class="mx-1 inline-block h-[0.85em] w-[0.85em] align-[-0.05em]"
-                                    aria-hidden="true">
-                                    <path fill="#ef4444"
-                                        d="M32 58 C30 56 9 41 9 22 C9 14 15 8 23 8 C27 8 30 10 32 14 C34 10 37 8 41 8 C49 8 55 14 55 22 C55 41 34 56 32 58Z" />
-                                    <g fill="#FFF7ED" transform="translate(18 17) rotate(-18 14 14)">
-                                        <path
-                                            d="M10 12 C7 12 5 14.5 5 18 C5 22.5 8 25.5 12 25.5 C16 25.5 19 22.5 19 18 C19 14.5 17 12 14 12 C13 11.5 11 11.5 10 12Z" />
-                                        <circle cx="5" cy="9" r="2.3" />
-                                        <circle cx="10" cy="5.5" r="2.4" />
-                                        <circle cx="16" cy="5.5" r="2.4" />
-                                        <circle cx="21" cy="9" r="2.3" />
-                                    </g>
-                                </svg>
-                                <span class="relative inline-block px-1 text-primary">
-                                    خونه‌ها
-                                    <svg class="absolute inset-x-0 -bottom-1 h-2 w-full text-cta/70"
-                                        viewBox="0 0 160 12" preserveAspectRatio="none" fill="none"
-                                        aria-hidden="true">
-                                        <path d="M3 9C30 3 60 2 80 5s45 4 77-2" stroke="currentColor" stroke-width="4"
-                                            stroke-linecap="round" />
-                                    </svg>
-                                </span>
-
-                            </span>
-                        </h1>
-
-                        <!-- Cat mascot (visual left) -->
-                        <div class="relative shrink-0 self-end">
-                            <span
-                                class="pointer-events-none absolute inset-x-1 bottom-2 h-12 rounded-full bg-primary/25 blur-2xl"
-                                aria-hidden="true"></span>
-                            <img src="/assets/img/hero-cat-mascot.png" alt="تصویر گربه خندان ساس‌پت" width="144"
-                                height="144" fetchpriority="high"
-                                class="hero-mascot relative w-16 sm:w-24 lg:w-32 xl:w-36"
-                                style="--mascot-tilt: -6deg; --mascot-delay: -4s">
-                            <svg class="hero-spark absolute -top-1 end-1 h-3.5 w-3.5 text-primary sm:h-4 sm:w-4"
-                                viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    @if (! $isSearching)
+                        <div wire:key="home-hero-intro" class="flex w-full flex-col items-center">
+                        <span
+                            class="inline-flex items-center gap-1 rounded-full border border-primary/20 bg-white/70 px-2.5 py-1 text-[10px] font-bold text-primary shadow-sm backdrop-blur">
+                            <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                                 <g>
                                     <ellipse cx="12" cy="5" rx="1.9" ry="2.4" />
                                     <ellipse cx="6.9" cy="8" rx="1.7" ry="2.2"
@@ -266,23 +193,100 @@ new class extends Component {
                                         d="M12 11.3c-2.5 0-4.6 1.6-5.5 3.8-.8 2 .4 4.2 2.6 4.6.9.2 1.9 0 2.9-.6.7-.4 1.4-.4 2.1 0 1 .6 2 .8 2.9.6 2.2-.4 3.4-2.6 2.6-4.6-.9-2.2-3-3.9-5.6-3.9Z" />
                                 </g>
                             </svg>
-                        </div>
-                    </div>
+                            به ساس‌پت خوش اومدی
+                        </span>
 
-                    {{-- <p
-                        class="mx-auto mt-3 max-w-md text-[11.5px] leading-6 text-text-body sm:text-xs lg:max-w-lg lg:text-[13px]">
-                        اینجا حیوون‌های گم‌شده دوباره پیدا می‌شن و بی‌خونه‌ها یه خانواده‌ی مهربون. تو هم می‌تونی
-                        بخشی
-                        از این داستان باشی.
-                    </p> --}}
+                        <div class="relative mt-1 flex w-full items-center justify-center gap-1 sm:gap-4 lg:gap-8">
+                            <!-- Dog mascot (visual right) -->
+                            <div class="relative shrink-0 self-end">
+                                <span
+                                    class="pointer-events-none absolute inset-x-1 bottom-2 h-12 rounded-full bg-cta/25 blur-2xl"
+                                    aria-hidden="true"></span>
+                                <img src="/assets/img/hero-dog-mascot.png" alt="تصویر سگ خندان ساس‌پت" width="144"
+                                    height="144" fetchpriority="high"
+                                    class="hero-mascot relative w-16 sm:w-24 lg:w-32 xl:w-36"
+                                    style="--mascot-tilt: 6deg; --mascot-delay: -1.5s">
+                                <svg class="hero-spark absolute -top-1 start-1 h-4 w-4 text-cta sm:h-5 sm:w-5"
+                                    viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                    <path
+                                        d="M12 20.7c-.6 0-6.9-4.2-6.9-9.4a4.3 4.3 0 0 1 6.9-3.4 4.3 4.3 0 0 1 6.9 3.4c0 5.2-6.3 9.4-6.9 9.4Z" />
+                                </svg>
+                            </div>
+
+                            <h1
+                                class="text-balance font-display text-[1.9rem] leading-[1.5] text-text-title sm:text-[2.3rem] lg:text-[2.75rem] xl:text-[3rem]">
+                                برای تپیدن
+                                <span class="whitespace-nowrap">
+                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"
+                                        class="mx-1 inline-block h-[0.85em] w-[0.85em] align-[-0.05em]"
+                                        aria-hidden="true">
+                                        <path fill="#ef4444"
+                                            d="M32 58 C30 56 9 41 9 22 C9 14 15 8 23 8 C27 8 30 10 32 14 C34 10 37 8 41 8 C49 8 55 14 55 22 C55 41 34 56 32 58Z" />
+                                        <g fill="#FFF7ED" transform="translate(18 17) rotate(-18 14 14)">
+                                            <path
+                                                d="M10 12 C7 12 5 14.5 5 18 C5 22.5 8 25.5 12 25.5 C16 25.5 19 22.5 19 18 C19 14.5 17 12 14 12 C13 11.5 11 11.5 10 12Z" />
+                                            <circle cx="5" cy="9" r="2.3" />
+                                            <circle cx="10" cy="5.5" r="2.4" />
+                                            <circle cx="16" cy="5.5" r="2.4" />
+                                            <circle cx="21" cy="9" r="2.3" />
+                                        </g>
+                                    </svg>
+                                    <span class="relative inline-block px-1 text-primary">
+                                        خونه‌ها
+                                        <svg class="absolute inset-x-0 -bottom-1 h-2 w-full text-cta/70"
+                                            viewBox="0 0 160 12" preserveAspectRatio="none" fill="none"
+                                            aria-hidden="true">
+                                            <path d="M3 9C30 3 60 2 80 5s45 4 77-2" stroke="currentColor" stroke-width="4"
+                                                stroke-linecap="round" />
+                                        </svg>
+                                    </span>
+
+                                </span>
+                            </h1>
+
+                            <!-- Cat mascot (visual left) -->
+                            <div class="relative shrink-0 self-end">
+                                <span
+                                    class="pointer-events-none absolute inset-x-1 bottom-2 h-12 rounded-full bg-primary/25 blur-2xl"
+                                    aria-hidden="true"></span>
+                                <img src="/assets/img/hero-cat-mascot.png" alt="تصویر گربه خندان ساس‌پت" width="144"
+                                    height="144" fetchpriority="high"
+                                    class="hero-mascot relative w-16 sm:w-24 lg:w-32 xl:w-36"
+                                    style="--mascot-tilt: -6deg; --mascot-delay: -4s">
+                                <svg class="hero-spark absolute -top-1 end-1 h-3.5 w-3.5 text-primary sm:h-4 sm:w-4"
+                                    viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                    <g>
+                                        <ellipse cx="12" cy="5" rx="1.9" ry="2.4" />
+                                        <ellipse cx="6.9" cy="8" rx="1.7" ry="2.2"
+                                            transform="rotate(-22 6.9 8)" />
+                                        <ellipse cx="17.1" cy="8" rx="1.7" ry="2.2"
+                                            transform="rotate(22 17.1 8)" />
+                                        <ellipse cx="4.5" cy="13.2" rx="1.5" ry="1.9"
+                                            transform="rotate(-38 4.5 13.2)" />
+                                        <ellipse cx="19.5" cy="13.2" rx="1.5" ry="1.9"
+                                            transform="rotate(38 19.5 13.2)" />
+                                        <path
+                                            d="M12 11.3c-2.5 0-4.6 1.6-5.5 3.8-.8 2 .4 4.2 2.6 4.6.9.2 1.9 0 2.9-.6.7-.4 1.4-.4 2.1 0 1 .6 2 .8 2.9.6 2.2-.4 3.4-2.6 2.6-4.6-.9-2.2-3-3.9-5.6-3.9Z" />
+                                    </g>
+                                </svg>
+                            </div>
+                        </div>
+                        </div>
+                    @endif
 
                     <!-- Search Bar -->
-                    <div x-data="{
+                    <div wire:key="home-search-bar" x-data="{
                         cityOpen: false,
                         selectedProvince: $wire.entangle('province'),
+                        scrollToResults() {
+                            const target = document.getElementById('search-results');
+                            if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        },
                         applyProvince() {
                             this.cityOpen = false;
-                            $wire.setProvince(this.selectedProvince || '');
+                            $wire.setProvince(this.selectedProvince || '').then(() => {
+                                if (this.selectedProvince) this.scrollToResults();
+                            });
                         },
                         openModal() {
                             this.selectedProvince = $wire.province || '';
@@ -290,7 +294,7 @@ new class extends Component {
                         },
                     }"
                         @keydown.escape.window="cityOpen = false"
-                        class="relative mx-auto mt-4 w-full max-w-xl">
+                        class="relative mx-auto {{ $isSearching ? 'mt-0' : 'mt-4' }} w-full max-w-xl">
                         <div
                             class="flex items-center gap-1 rounded-[1.15rem] border border-border-custom bg-white p-1 shadow-[0_16px_35px_-28px_rgba(34,50,74,0.55)] transition focus-within:border-primary/50 focus-within:ring-4 focus-within:ring-primary/10">
                             <button id="cityBtn" type="button" @click="openModal()"
@@ -317,6 +321,7 @@ new class extends Component {
                             </svg>
 
                             <input type="text" wire:model.live.debounce.250ms="search"
+                                @keydown.enter.prevent="$el.blur(); scrollToResults()"
                                 placeholder="دنبال چی می‌گردی؟ گربه، سگ، نژاد، محله..."
                                 aria-label="جست‌وجوی حیوان"
                                 class="min-w-0 flex-1 bg-transparent px-1 py-1.5 text-[13px] text-text-title placeholder:text-text-muted outline-none">
@@ -399,9 +404,10 @@ new class extends Component {
             </div>
         </section>
 
+        <div class="flex flex-col">
         <!-- Quick Actions -->
         <div
-            class="mt-2 px-4 flex flex-col gap-3 md:grid md:grid-cols-3 md:gap-5 md:px-10 md:mt-4 max-w-6xl mx-auto w-full">
+            class="{{ $isSearching ? 'order-2 mt-10 md:mt-14' : 'order-1 mt-2 md:mt-4' }} px-4 flex flex-col gap-3 md:grid md:grid-cols-3 md:gap-5 md:px-10 max-w-6xl mx-auto w-full">
             <a href="{{ route('lost-pets.index') }}" wire:navigate
                 class="rounded-2xl p-4 flex items-center gap-3.5 w-full text-right active:scale-[0.98] transition-transform border bg-bg-main border-border-custom md:flex-col-reverse md:justify-between md:items-start md:p-6">
                 <span
@@ -484,13 +490,20 @@ new class extends Component {
         </div>
 
         <!-- Near You Section -->
-        <section class="pt-8 px-5 md:px-10 md:pt-14 max-w-6xl mx-auto w-full">
+        <section id="search-results" class="{{ $isSearching ? 'order-1 pt-3 md:pt-5' : 'order-2 pt-8 md:pt-14' }} scroll-mt-4 px-5 md:px-10 max-w-6xl mx-auto w-full">
             <div class="flex flex-wrap items-center justify-between gap-2 mb-3 md:mb-5">
-                <div class="flex items-center gap-2 min-w-0">
+                <div class="flex flex-wrap items-center gap-2 min-w-0">
                     <h2 class="font-bold text-base md:text-xl text-text-title">
-                        {{ $province !== '' ? "گزارش‌ها در {$province}" : 'نزدیک تو' }}
+                        @if ($isSearching)
+                            نتایج جست‌وجو برای «{{ trim($search) }}»{{ $province !== '' ? " در {$province}" : '' }}
+                        @else
+                            {{ $province !== '' ? "گزارش‌ها در {$province}" : 'نزدیک تو' }}
+                        @endif
                     </h2>
-                    @if ($search !== '' || $province !== '')
+                    @if ($isSearching || $province !== '')
+                        <span class="inline-flex items-center rounded-full bg-primary/10 px-2.5 py-0.5 text-[10px] font-bold text-primary">
+                            {{ number_format($nearPets->total()) }} مورد
+                        </span>
                         <button type="button" wire:click="clearFilters"
                             class="inline-flex items-center gap-1 rounded-full border border-border-custom bg-bg-main px-2.5 py-1 text-[10px] font-bold text-text-body transition hover:border-primary/30 hover:text-primary">
                             پاک کردن فیلترها
@@ -560,6 +573,7 @@ new class extends Component {
                 </div>
             @endif
         </section>
+        </div>
 
         @include('partials.site-footer')
     </main>
