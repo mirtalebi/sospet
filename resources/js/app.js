@@ -2,8 +2,6 @@ import L from '@neshan-maps-platform/leaflet';
 import '@neshan-maps-platform/leaflet/dist/leaflet.css';
 
 const NESHAN_MAP_API_KEY = import.meta.env.VITE_NESHAN_MAP_API_KEY || '';
-const NESHAN_SERVICE_API_KEY = import.meta.env.VITE_NESHAN_SERVICE_API_KEY || '';
-const NESHAN_DEFAULT_CITY = 'تهران';
 const REPORT_AREA_RADIUS_METERS = 350;
 
 let reportMaps = new Map();
@@ -26,52 +24,22 @@ const matchMarkerIcon = L.divIcon({
 
 const getReportSection = (container) => container.closest('[data-report-section]');
 
-const reverseGeocodeCity = async (latitude, longitude) => {
-    if (!NESHAN_SERVICE_API_KEY) return '';
-
-    try {
-        const response = await fetch(
-            `https://api.neshan.org/v5/reverse?lat=${encodeURIComponent(latitude)}&lng=${encodeURIComponent(longitude)}`,
-            {
-                headers: {
-                    'Api-Key': NESHAN_SERVICE_API_KEY,
-                    Accept: 'application/json',
-                },
-            },
-        );
-        if (!response.ok) return '';
-        const data = await response.json();
-        return data?.city || data?.state || data?.formatted_address || '';
-    } catch {
-        return '';
-    }
-};
-
-const syncReportLocation = async (container, latitude, longitude) => {
+const syncReportLocation = (container, latitude, longitude) => {
     const section = getReportSection(container);
     if (!section) return;
 
     const latitudeField = section.querySelector('[data-report-latitude]');
     const longitudeField = section.querySelector('[data-report-longitude]');
-    const cityField = section.querySelector('[data-report-city-input]');
-    const cityLabel = section.querySelector('[data-report-city]');
     const coordinatesLabel = section.querySelector('[data-report-coordinates]');
     const statusLabel = section.querySelector('[data-report-status]');
 
     if (latitudeField) latitudeField.value = latitude;
     if (longitudeField) longitudeField.value = longitude;
-    if (statusLabel) statusLabel.textContent = 'در حال تشخیص شهر...';
-
-    let city = await reverseGeocodeCity(latitude, longitude) || NESHAN_DEFAULT_CITY;
-
-    if (cityField) cityField.value = city;
-    if (cityLabel) cityLabel.textContent = city;
     if (coordinatesLabel) coordinatesLabel.textContent = `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
     if (statusLabel) statusLabel.textContent = 'موقعیت انتخاب شد';
 
     latitudeField?.dispatchEvent(new Event('input', { bubbles: true }));
     longitudeField?.dispatchEvent(new Event('input', { bubbles: true }));
-    cityField?.dispatchEvent(new Event('input', { bubbles: true }));
 };
 
 const initializeReportMap = (container) => {
@@ -115,10 +83,10 @@ const initializeReportMap = (container) => {
     const section = getReportSection(container);
     const statusLabel = section?.querySelector('[data-report-status]');
 
-    const updateFromLatLng = async (latlng) => {
+    const updateFromLatLng = (latlng) => {
         marker.setLatLng(latlng);
         areaCircle.setLatLng(latlng);
-        await syncReportLocation(container, latlng.lat, latlng.lng);
+        syncReportLocation(container, latlng.lat, latlng.lng);
     };
 
     const useCurrentLocation = () => {
@@ -126,13 +94,13 @@ const initializeReportMap = (container) => {
         if (statusLabel) statusLabel.textContent = 'در حال درخواست اجازه موقعیت...';
 
         navigator.geolocation.getCurrentPosition(
-            async (position) => {
+            (position) => {
                 const { latitude, longitude } = position.coords;
                 const latlng = L.latLng(latitude, longitude);
                 marker.setLatLng(latlng);
                 areaCircle.setLatLng(latlng);
                 map.setView(latlng, 15);
-                await syncReportLocation(container, latitude, longitude);
+                syncReportLocation(container, latitude, longitude);
             },
             (error) => {
                 if (statusLabel) {
@@ -146,10 +114,10 @@ const initializeReportMap = (container) => {
     };
 
     map.on('click', (event) => updateFromLatLng(event.latlng));
-    marker.on('dragend', async () => {
+    marker.on('dragend', () => {
         const latlng = marker.getLatLng();
         areaCircle.setLatLng(latlng);
-        await syncReportLocation(container, latlng.lat, latlng.lng);
+        syncReportLocation(container, latlng.lat, latlng.lng);
     });
 
     reportMaps.set(container, { map, marker, areaCircle, useCurrentLocation, resizeObserver });

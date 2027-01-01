@@ -2,6 +2,7 @@
 
 use App\Models\Pet;
 use App\Models\PetImage;
+use App\Support\Geo\CityResolver;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 use Illuminate\Support\Facades\Storage;
@@ -45,7 +46,7 @@ new class extends Component {
             $this->breed = $this->nullableText($pet->breed);
             $this->gender = in_array($pet->gender, ['نر', 'ماده', 'نامشخص'], true) ? $pet->gender : 'نامشخص';
             $this->age = $this->nullableText($pet->age);
-            $this->city = $this->nullableText($pet->city) ?: 'تهران';
+            $this->city = $this->nullableText($pet->city);
             $this->latitude = $pet->latitude;
             $this->longitude = $pet->longitude;
             $this->area = $this->nullableText($pet->area);
@@ -100,6 +101,9 @@ new class extends Component {
                     'longitude.required' => 'لطفاً موقعیت خود را روی نقشه انتخاب کنید.',
                 ],
             );
+
+            $existingPet = $this->editing ? $this->findOwnedPet() : null;
+            $this->city = $this->resolveCityFromCoordinates($existingPet);
         }
 
         $this->currentStep++;
@@ -151,6 +155,28 @@ new class extends Component {
         return Pet::query()->whereKey($this->petId)->where('user_id', auth()->id())->firstOrFail();
     }
 
+    private function resolveCityFromCoordinates(?Pet $existingPet = null): string
+    {
+        if (! is_numeric($this->latitude) || ! is_numeric($this->longitude)) {
+            return $this->nullableText($existingPet?->city) ?: 'نامشخص';
+        }
+
+        $latitude = (float) $this->latitude;
+        $longitude = (float) $this->longitude;
+
+        $coordinatesUnchanged = $existingPet !== null
+            && $existingPet->latitude !== null
+            && $existingPet->longitude !== null
+            && abs($latitude - (float) $existingPet->latitude) < 0.00001
+            && abs($longitude - (float) $existingPet->longitude) < 0.00001;
+
+        if ($coordinatesUnchanged && filled($existingPet->city)) {
+            return $this->nullableText($existingPet->city);
+        }
+
+        return app(CityResolver::class)->resolve($latitude, $longitude) ?? 'نامشخص';
+    }
+
     public function submitReport()
     {
         $this->validate(
@@ -181,6 +207,10 @@ new class extends Component {
             return;
         }
 
+        $existingPet = $this->editing ? $this->findOwnedPet() : null;
+        $resolvedCity = $this->resolveCityFromCoordinates($existingPet);
+        $this->city = $resolvedCity;
+
         $attributes = [
             'type' => $this->type,
             'pet_type' => $this->pet_type,
@@ -188,7 +218,7 @@ new class extends Component {
             'breed' => $this->type === 'adoption' ? ($this->nullableText($this->breed) ?: null) : null,
             'gender' => $this->type === 'adoption' ? (in_array($this->gender, ['نر', 'ماده', 'نامشخص'], true) ? $this->gender : 'نامشخص') : null,
             'age' => $this->type === 'adoption' ? ($this->nullableText($this->age) ?: null) : null,
-            'city' => $this->nullableText($this->city) ?: 'تهران',
+            'city' => $resolvedCity,
             'area' => $this->nullableText($this->area) ?: null,
             'latitude' => $this->latitude,
             'longitude' => $this->longitude,
@@ -196,8 +226,8 @@ new class extends Component {
             'phone' => $this->nullableText($this->phone),
         ];
 
-        if ($this->editing) {
-            $pet = $this->findOwnedPet();
+        if ($existingPet !== null) {
+            $pet = $existingPet;
             $pet->update($attributes);
             $baseSlug = Str::slug($this->title) ?: 'pet';
             $pet->slug = $baseSlug . '-' . $pet->id;
@@ -413,7 +443,6 @@ new class extends Component {
 
                         <input type="hidden" wire:model="latitude" data-report-latitude>
                         <input type="hidden" wire:model="longitude" data-report-longitude>
-                        <input type="hidden" wire:model="city" data-report-city-input>
 
                         @error('latitude')
                             <span
@@ -443,6 +472,12 @@ new class extends Component {
             @if ($currentStep === 3)
                 <form x-data="{ expandedPhoto: null }" @keydown.escape.window="expandedPhoto = null"
                     wire:submit.prevent="submitReport" enctype="multipart/form-data" class="space-y-5">
+                    @if (filled($city))
+                        <div class="flex items-center justify-between gap-2 rounded-xl border border-border-custom bg-bg-secondary px-3.5 py-2.5 text-xs">
+                            <span class="text-text-muted">استان تشخیص‌داده‌شده از نقشه</span>
+                            <span class="font-bold text-text-title">{{ $city }}</span>
+                        </div>
+                    @endif
                     <div>
                         <label class="block text-xs font-bold text-text-title mb-2">تصاویر حیوان (حداقل ۱ و حداکثر ۴
                             عکس)</label>
