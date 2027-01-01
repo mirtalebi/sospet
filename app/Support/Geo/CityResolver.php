@@ -2,6 +2,8 @@
 
 namespace App\Support\Geo;
 
+use Illuminate\Support\Facades\Log;
+
 class CityResolver
 {
     /**
@@ -53,6 +55,10 @@ class CityResolver
     private function loadRegions(): array
     {
         if (! is_file($this->dataPath)) {
+            Log::warning('Geo data file is missing for province resolution', [
+                'path' => $this->dataPath,
+            ]);
+
             return [];
         }
 
@@ -66,12 +72,21 @@ class CityResolver
         $contents = file_get_contents($this->dataPath);
 
         if ($contents === false) {
+            Log::warning('Geo data file could not be read for province resolution', [
+                'path' => $this->dataPath,
+            ]);
+
             return [];
         }
 
         $raw = json_decode($contents, true);
 
         if (! is_array($raw)) {
+            Log::warning('Geo data file contains invalid JSON for province resolution', [
+                'path' => $this->dataPath,
+                'error' => json_last_error_msg(),
+            ]);
+
             return [];
         }
 
@@ -136,23 +151,23 @@ class CityResolver
     private function parseWktPolygons(string $wkt): array
     {
         $wkt = trim($wkt);
+        $open = strpos($wkt, '(');
+        $close = strrpos($wkt, ')');
+
+        if ($open === false || $close === false || $close <= $open) {
+            return [];
+        }
+
+        $body = substr($wkt, $open + 1, $close - $open - 1);
 
         if (stripos($wkt, 'POLYGON') === 0) {
-            if (! preg_match('/^POLYGON\s*\((.+)\)$/is', $wkt, $matches)) {
-                return [];
-            }
-
-            $rings = $this->parseRings($matches[1]);
+            $rings = $this->parseRings($body);
 
             return $rings !== [] ? [$rings] : [];
         }
 
         if (stripos($wkt, 'MULTIPOLYGON') === 0) {
-            if (! preg_match('/^MULTIPOLYGON\s*\((.+)\)$/is', $wkt, $matches)) {
-                return [];
-            }
-
-            preg_match_all('/\((?:\s*\([^()]+\)\s*,?)+\)/s', $matches[1], $polyMatches);
+            preg_match_all('/\((?:\s*\([^()]+\)\s*,?)+\)/s', $body, $polyMatches);
 
             $polygons = [];
 
