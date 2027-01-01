@@ -165,3 +165,42 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 - After the feature tests pass, ask the user to run the complete suite with `php artisan test --compact`.
 
 </laravel-boost-guidelines>
+
+# SOSPet Project Rules
+
+## Language & Domain Terminology
+
+- All user-facing copy is Persian (`fa-IR`, RTL). Match existing terminology:
+  - Listing types: `گمشده` (`lost`), `پیدا شده` (`found`), `آماده واگذاری` (`adoption`).
+  - Resolved labels: `به خانه برگشت` (`lost`/`found`), `واگذاری انجام شد` (`adoption`).
+- Keep URL slugs, route names, PHP/JS identifiers, and technical comments in English.
+
+## Authentication & Authorization
+
+- Primary login/registration uses the mobile-number OTP modal at `resources/views/components/⚡auth-modal.blade.php` (currently stubbed to OTP `1234` for development). Do not replace it with email/password login unless explicitly requested.
+- Users are identified by `first_name`, `last_name`, `mobile`, and `role` (`admin` vs standard user). Guard admin routes with `['auth', 'admin']` (`EnsureUserIsAdmin`).
+- Account settings routes in `routes/settings.php` remain backed by Laravel Fortify.
+
+## UI, Styling & Mobile-First Layout
+
+- Main public views use a mobile-first `max-w-md` layout. Verify both mobile and desktop impact when editing shared layouts or components.
+- Reuse the theme tokens in `resources/css/app.css` (`sand`, `sand-100`, `ink`, `ink-soft`, `saffron-*`, `coral`, `pistachio`, `primary`, `cta`, `font-sans` Vazirmatn, `font-display` Lalezar, `font-en` Poppins).
+- Preserve the iOS Safari input font-size rule (`16px`) in `resources/css/app.css` so focused inputs do not trigger auto-zoom on mobile.
+
+## Maps & Location
+
+- Maps use Leaflet with `@neshan-maps-platform/leaflet` initialized in `resources/js/app.js`.
+- Required Vite env variables: `VITE_NESHAN_MAP_API_KEY` and `VITE_NESHAN_SERVICE_API_KEY` (for reverse geocoding). Never hardcode API keys.
+- Use `Pet::withinRadiusKm($latitude, $longitude, $radiusKm)` for distance filtering.
+
+## SEO & Sitemap Invariants
+
+- `Pet` uses `slug` as its route key; numeric `/pet/{id}` redirects 301 to the slug URL.
+- Whenever pet visibility, resolution status, `city`, `slug`, or `seo_*` fields change outside normal Eloquent save/delete events (e.g. bulk queries), call `Pet::flushSeoCache()`.
+- Keep `noindex` handling in `app/Support/Seo/SeoManager.php` intact for incomplete listings (`Pet::isSeoIncomplete()`), empty filter pages, search queries, `/match`, and private/admin routes.
+- Sitemaps are built in `app/Support/Seo/SitemapBuilder.php` and cached with `sospet.sitemap.version`.
+
+## Current Caveats
+
+- `routes/web.php` still contains a debug `/temp-test` route (disallowed in `robots.txt`). Leave it alone unless asked to remove it.
+- Keep project-specific rules outside the `<laravel-boost-guidelines>` block so `php artisan boost:update` does not overwrite them.

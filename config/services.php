@@ -35,4 +35,12 @@ return [
         ],
     ],
 
+    'sms_ir' => [
+        'api_key' => env('SMS_IR_API_KEY'),
+        'template_id' => env('SMS_IR_TEMPLATE_ID'),
+        'parameter_name' => env('SMS_IR_PARAMETER_NAME', 'Code'),
+        'endpoint' => env('SMS_IR_VERIFY_ENDPOINT', 'https://api.sms.ir/v1/send/verify'),
+        'otp_length' => (int) env('SMS_IR_OTP_LENGTH', 5),
+    ],
+
 ];

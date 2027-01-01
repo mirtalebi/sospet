@@ -1,8 +1,12 @@
 <?php
 
 use App\Models\User;
-use Livewire\Component;
+use App\Support\Sms\SmsIrClient;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Attributes\On;
+use Livewire\Component;
 
 new class extends Component {
     public $isOpen = false;
@@ -13,26 +17,34 @@ new class extends Component {
     public $first_name = '';
     public $last_name = '';
 
-    public function mount()
+    public bool $otpVerified = false;
+
+    public function mount(): void
     {
         $this->isOpen = request()->boolean('login') && ! auth()->check();
     }
 
-    // گوش دادن به رویداد باز شدن مودال از سراسر برنامه
     #[On('open-auth')]
-    public function openModal()
+    public function openModal(): void
     {
         $this->isOpen = true;
         $this->step = 1;
+        $this->otpVerified = false;
     }
 
-    public function closeModal()
+    public function closeModal(): void
     {
         $this->isOpen = false;
     }
 
-    // مرحله اول: بررسی یا ارسال پیامک
-    public function sendOtp()
+    public function otpLength(): int
+    {
+        $length = (int) config('services.sms_ir.otp_length', 5);
+
+        return max(4, min(8, $length));
+    }
+
+    public function sendOtp(SmsIrClient $smsClient): void
     {
         $this->validate(
             [
@@ -44,37 +56,102 @@ new class extends Component {
             ],
         );
 
-        // در دنیای واقعی اینجا متد ارسال پیامک صدا زده می‌شود.
-        // فعلا برای دمو به مرحله بعد می‌رویم و کد پیش‌فرض را 1234 در نظر می‌گیریم.
-        $this->step = 2;
-    }
+        $cooldownKey = $this->cooldownKey($this->mobile);
 
-    // مرحله دوم: تایید کد OTP
-    public function verifyOtp()
-    {
-        if ($this->otp !== '1234') {
-            $this->addError('otp', 'کد تایید اشتباه است. (کد تست: 1234)');
+        if (RateLimiter::tooManyAttempts($cooldownKey, 1)) {
+            $seconds = RateLimiter::availableIn($cooldownKey);
+            $this->addError('mobile', "لطفاً {$seconds} ثانیه دیگر برای ارسال مجدد صبر کنید.");
+
             return;
         }
 
-        // بررسی اینکه آیا کاربر از قبل وجود دارد یا خیر
+        $code = $this->generateOtpCode();
+
+        if (! $smsClient->sendVerify($this->mobile, $code)) {
+            $this->addError('mobile', 'ارسال کد تایید ناموفق بود. لطفاً دوباره تلاش کنید.');
+
+            return;
+        }
+
+        Cache::put($this->otpCacheKey($this->mobile), Hash::make($code), now()->addMinutes(2));
+        Cache::forget($this->attemptsCacheKey($this->mobile));
+        RateLimiter::hit($cooldownKey, 60);
+
+        $this->otp = '';
+        $this->otpVerified = false;
+        $this->resetErrorBag('otp');
+        $this->step = 2;
+    }
+
+    public function verifyOtp(): mixed
+    {
+        $length = $this->otpLength();
+
+        $this->validate(
+            [
+                'otp' => ['required', "digits:{$length}"],
+            ],
+            [
+                'otp.required' => 'کد تایید الزامی است.',
+                'otp.digits' => "کد تایید باید {$length} رقم باشد.",
+            ],
+        );
+
+        $cacheKey = $this->otpCacheKey($this->mobile);
+        $attemptsKey = $this->attemptsCacheKey($this->mobile);
+        $cachedHash = Cache::get($cacheKey);
+
+        if (! is_string($cachedHash) || $cachedHash === '') {
+            $this->addError('otp', 'کد تایید منقضی شده است. لطفاً دوباره درخواست دهید.');
+
+            return null;
+        }
+
+        $attempts = (int) Cache::get($attemptsKey, 0);
+
+        if ($attempts >= 5) {
+            Cache::forget($cacheKey);
+            Cache::forget($attemptsKey);
+            $this->addError('otp', 'تعداد تلاش‌های ناموفق زیاد بود. لطفاً کد جدید دریافت کنید.');
+
+            return null;
+        }
+
+        if (! Hash::check($this->otp, $cachedHash)) {
+            Cache::put($attemptsKey, $attempts + 1, now()->addMinutes(2));
+            $this->addError('otp', 'کد تایید اشتباه است.');
+
+            return null;
+        }
+
+        Cache::forget($cacheKey);
+        Cache::forget($attemptsKey);
+
         $user = User::where('mobile', $this->mobile)->first();
 
         if ($user) {
-            // کاربر وجود دارد -> لاگین مستقیم
             auth()->login($user, remember: true);
             $this->dispatch('user-logged-in');
             $this->closeModal();
+
             return $this->redirect('/', navigate: true);
-        } else {
-            // کاربر جدید است -> هدایت به مرحله ثبت اطلاعات تکمیلی
-            $this->step = 3;
         }
+
+        $this->otpVerified = true;
+        $this->step = 3;
+
+        return null;
     }
 
-    // مرحله سوم: ثبت نام کاربر جدید
-    public function register()
+    public function register(): mixed
     {
+        if (! $this->otpVerified) {
+            $this->step = 1;
+            $this->addError('mobile', 'ابتدا شماره موبایل خود را تایید کنید.');
+
+            return null;
+        }
+
         $this->validate(
             [
                 'first_name' => 'required|string|min:2',
@@ -92,10 +169,35 @@ new class extends Component {
             'mobile' => $this->mobile,
         ]);
 
+        $this->otpVerified = false;
         auth()->login($user, remember: true);
         $this->dispatch('user-logged-in');
         $this->closeModal();
+
         return $this->redirect('/', navigate: true);
+    }
+
+    private function generateOtpCode(): string
+    {
+        $length = $this->otpLength();
+        $max = (10 ** $length) - 1;
+
+        return str_pad((string) random_int(0, $max), $length, '0', STR_PAD_LEFT);
+    }
+
+    private function otpCacheKey(string $mobile): string
+    {
+        return "auth.otp.{$mobile}";
+    }
+
+    private function attemptsCacheKey(string $mobile): string
+    {
+        return "auth.otp-attempts.{$mobile}";
+    }
+
+    private function cooldownKey(string $mobile): string
+    {
+        return "auth.otp-cooldown.{$mobile}";
     }
 };
 ?>
@@ -119,41 +221,49 @@ new class extends Component {
             <form wire:submit.prevent="sendOtp" class="flex flex-col gap-4">
                 <div>
                     <input type="text" wire:model="mobile" placeholder="مثال: ۰۹۱۲۳۴۵۶۷۸۹" dir="ltr"
+                        inputmode="tel"
                         class="w-full bg-white border border-ink/10 rounded-xl px-4 py-3 text-sm text-ink text-center outline-none focus:border-saffron-500">
                     @error('mobile')
                         <span class="text-xs text-coral-dark font-medium mt-1 block text-right">{{ $message }}</span>
                     @enderror
                 </div>
-                <button type="submit"
-                    class="w-full bg-saffron-500 text-white font-bold py-3 rounded-xl shadow-md hover:bg-saffron-600 transition-colors">
+                <button type="submit" wire:loading.attr="disabled" wire:target="sendOtp"
+                    class="w-full bg-saffron-500 text-white font-bold py-3 rounded-xl shadow-md hover:bg-saffron-600 transition-colors disabled:opacity-60">
                     ارسال کد تایید
                 </button>
             </form>
         @endif
 
         @if ($step === 2)
+            @php($otpLength = $this->otpLength())
             <div class="text-center mb-5">
                 <h3 class="font-display text-xl text-ink">تایید شماره موبایل</h3>
-                <p class="text-xs text-ink-soft mt-1">کد ۴ رقمی ارسال شده به شماره <span class="font-bold"
+                <p class="text-xs text-ink-soft mt-1">کد {{ $otpLength }} رقمی ارسال شده به شماره <span class="font-bold"
                         dir="ltr">{{ $mobile }}</span> را وارد کنید.</p>
             </div>
             <form wire:submit.prevent="verifyOtp" class="flex flex-col gap-4">
                 <div>
-                    <input type="text" wire:model="otp" placeholder="کد ۴ رقمی (تست: 1234)" dir="ltr"
-                        maxlength="4"
+                    <input type="text" wire:model="otp" placeholder="کد {{ $otpLength }} رقمی" dir="ltr"
+                        inputmode="numeric" autocomplete="one-time-code" maxlength="{{ $otpLength }}"
                         class="w-full bg-white border border-ink/10 rounded-xl px-4 py-3 text-sm text-ink text-center tracking-[0.5em] font-bold outline-none focus:border-saffron-500">
                     @error('otp')
                         <span class="text-xs text-coral-dark font-medium mt-1 block text-right">{{ $message }}</span>
                     @enderror
                 </div>
-                <button type="submit"
-                    class="w-full bg-saffron-500 text-white font-bold py-3 rounded-xl shadow-md hover:bg-saffron-600 transition-colors">
+                <button type="submit" wire:loading.attr="disabled" wire:target="verifyOtp"
+                    class="w-full bg-saffron-500 text-white font-bold py-3 rounded-xl shadow-md hover:bg-saffron-600 transition-colors disabled:opacity-60">
                     بررسی و ورود
                 </button>
-                <button type="button" wire:click="$set('step', 1)"
-                    class="text-xs font-semibold text-ink-soft hover:text-ink transition-colors">
-                    تغییر شماره موبایل
-                </button>
+                <div class="flex items-center justify-between text-xs font-semibold text-ink-soft">
+                    <button type="button" wire:click="sendOtp" wire:loading.attr="disabled" wire:target="sendOtp"
+                        class="hover:text-ink transition-colors disabled:opacity-60">
+                        ارسال مجدد کد
+                    </button>
+                    <button type="button" wire:click="$set('step', 1)"
+                        class="hover:text-ink transition-colors">
+                        تغییر شماره موبایل
+                    </button>
+                </div>
             </form>
         @endif
 
@@ -181,8 +291,8 @@ new class extends Component {
                         @enderror
                     </div>
                 </div>
-                <button type="submit"
-                    class="w-full bg-saffron-500 text-white font-bold py-3 rounded-xl shadow-md hover:bg-saffron-600 transition-colors">
+                <button type="submit" wire:loading.attr="disabled" wire:target="register"
+                    class="w-full bg-saffron-500 text-white font-bold py-3 rounded-xl shadow-md hover:bg-saffron-600 transition-colors disabled:opacity-60">
                     ساخت حساب و ورود
                 </button>
             </form>
