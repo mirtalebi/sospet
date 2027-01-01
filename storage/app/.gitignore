@@ -1,4 +1,6 @@
 *
 !private/
 !public/
+!geo/
+!geo/cities.json
 !.gitignore
